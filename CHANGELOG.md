@@ -4,6 +4,16 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.12 — 2026-12-13 (versionCode 31)
+
+- In-app navigation is now full-featured: large next-turn banner with arrow
+  and distance, remaining-distance/ETA/speed bar, spoken turn guidance
+  (on-device TTS at 350/150/60 m), route alternatives to choose from,
+  automatic rerouting when well off-route, follow-me camera with
+  heading-up rotation, zoom/recenter controls, tap-the-map destination drop,
+  multi-result place search with recent destinations, a turn-by-turn steps
+  list, and theme-aware map tiles (dark CARTO basemap in dark mode).
+
 ## v0.3.11 — 2026-12-13 (versionCode 30)
 
 - In-app navigation now keeps updating with the screen off: the ride
