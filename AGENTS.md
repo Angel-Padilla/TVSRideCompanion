@@ -103,8 +103,10 @@ adb install /tmp/apk/app-debug.apk        # NOT -r, see below
 
 A full cycle is about 90 seconds of waiting and costs the laptop nothing. An
 artifact is attached to every run, so this works for any commit — you do not
-need a tag. Only `v*` tags and manual dispatches also publish to a GitHub
-Release.
+need a tag. **Debug builds live only as CI workflow artifacts. Never publish
+a GitHub Release for a debug build** (see "Repository and releases" below) —
+tags trigger a build whose artifact is the distribution mechanism, nothing
+more.
 
 **A CI-built APK is signed with the project key** (below), so `adb install -r`
 upgrades in place. That only became true once the keystore was created; an app
@@ -349,6 +351,33 @@ Do not assume. When a scooter is in range:
 Never write calibration frames or calibration ids to a cluster without
 explicit owner instruction — they alter cluster behaviour.
 
+### Testing navigation without the scooter (simulator + mock GPS)
+
+Verified end-to-end 2026-12-13 on the tablet against the laptop simulator:
+
+- **Cluster simulator**: `ntorq-console serve --ble` advertises `TVSBT…` and
+  serves the SmartXonnect GATT service; the app needs no changes and
+  auto-connects to its remembered simulator MAC. Its upstream dbus-python
+  transport does not register on modern BlueZ (RegisterService is gone;
+  needs RegisterApplication + ObjectManager `GetManagedObjects` + working
+  mainloop dispatch) — a dbus-fast transport copy was used for the test.
+  A simulator pass proves the phone-side path (scan/connect/frames), not
+  cluster rendering.
+- **Mock ride**: GPX Mock Location (F-Droid `su.mya.mocklock`) replays a
+  GPX track through the standard test providers, so Google Maps navigates
+  for real. It must be selected as the mock-location app **and** allowed:
+  `settings put secure mock_location_app su.mya.mocklock` alone is not
+  enough on Samsung — also `appops set su.mya.mocklock MOCK_LOCATION allow`.
+- **Maps must be allowed to post**: test tablets can ship with Maps
+  notifications at `importance=NONE`, in which case no nav notification ever
+  exists to mirror. `pm grant com.google.android.apps.maps
+  android.permission.POST_NOTIFICATIONS` fixes it (importance → DEFAULT).
+- **Screen-off**: verify by `input keyevent 26`, waiting, and checking the
+  log timestamps keep advancing. Provider mirroring works screen-off via
+  the wake lock + listener; in-app navigation additionally needs the
+  service's `location` foreground-service type (permission-gated at
+  `startForeground` time in `RideService.startForegroundTyped`).
+
 ### What the hardware pass changed, and what it left open
 
 Worth keeping, because every item was believed settled beforehand and several
@@ -488,8 +517,17 @@ All of these cost a real build cycle. Check for them before blaming the toolchai
 `master`, remote on GitHub. CI is `.github/workflows/android.yml`.
 
 - Every push and PR builds and asserts the manifest invariants.
-- A GitHub Release gets the APK only on a `v*` tag or a manual dispatch, so the
-  download page is not buried under one release per commit.
+- **Debug builds are distributed ONLY as CI workflow artifacts** (`app-debug`
+  on every run; `gh run download <run-id> -n app-debug`). They must never
+  appear on the GitHub Releases page. A GitHub Release may be published only
+  when the owner explicitly says so for that specific version, via a manual
+  workflow dispatch from the release tag with `publish_release=true`
+  (`.github/workflows/android.yml`); never `gh release create` by hand, and
+  never publish on a tag push. All pre-existing debug releases were deleted
+  on 2026-12-13 for exactly this reason; the tags remain in git. Release
+  notes, when one is ever published, come from the `CHANGELOG.md` section
+  for that version — `tools/bump-version.sh` refuses to tag a version with
+  no such section.
 - **The attached APK is `assembleDebug`, deliberately.** There is no signing key,
   so `assembleRelease` produces an unsigned, uninstallable APK. A debug build is
   signed with the runner's debug key, installs with a plain `adb install`, and —
@@ -498,11 +536,11 @@ All of these cost a real build cycle. Check for them before blaming the toolchai
 
 Two checks run in CI that are worth not breaking:
 
-- **`android.permission.INTERNET` must be present in the merged manifest.**
-  Embedded maps need it; CI asserts it so a dependency change cannot silently
-  drop it. The "no TVS contact" guarantee is a code property (network calls
-  only in `dev.tvsopen.nav.maps`), not a manifest rule.
-- `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT` and `POST_NOTIFICATIONS` must be present.
+- **The merged permission set is asserted exactly** (diff against the expected
+  list in the workflow). `INTERNET` is present solely for in-app navigation
+  (OSM tiles, Nominatim search, OSRM routing in `dev.tvsopen.nav.maps`); any
+  added/dropped permission fails CI. The "no TVS contact" guarantee remains a
+  code property: network call sites live only in `dev.tvsopen.nav.maps`.
 
 ## Layout
 

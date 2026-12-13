@@ -6,8 +6,11 @@
 # Reads versionCode/versionName from app/build.gradle.kts, increments the
 # requested semver part (resetting the rest), bumps versionCode by one,
 # commits the change, creates annotated tag vX.Y.Z, and pushes commit + tag.
-# Pushing a v* tag is what triggers the CI release job, which attaches the
-# APK to a GitHub Release — so this script is the whole release flow.
+# Pushing a v* tag triggers CI, which attaches the APK as a workflow
+# artifact ONLY. Debug builds are not published as GitHub Releases; a
+# Release is created only when the owner explicitly dispatches the workflow
+# with publish_release=true from the tag (see AGENTS.md "Repository and
+# releases").
 #
 # Requires a clean tree on master. Dry run: DRY_RUN=1 tools/bump-version.sh minor
 set -euo pipefail
@@ -77,4 +80,4 @@ git tag -a "v$NEW" -m "v$NEW"
 # Atomic: a failed tag push must not leave a version bump on master with no
 # release, and a retry must not bump a second time.
 git push -q --atomic origin master "v$NEW"
-echo "pushed master + tag v$NEW — CI will publish the GitHub Release"
+echo "pushed master + tag v$NEW — CI will attach the APK as a workflow artifact (no GitHub Release)"
