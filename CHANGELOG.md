@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.15 — 2026-12-13 (versionCode 34)
+
+- In-app navigation: pinch-to-zoom now works (osmdroid's multitouch
+  controller is off by default and must be enabled explicitly), and the
+  map view receives proper resume/pause lifecycle forwarding.
+
 ## v0.3.14 — 2026-12-13 (versionCode 33)
 
 - In-app navigation: clip the heading-rotated map to its layout bounds so

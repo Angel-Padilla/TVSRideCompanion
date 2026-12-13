@@ -146,6 +146,21 @@ fun MapNavScreen(onClose: () -> Unit) {
         onDispose { stopNav(); voice.shutdown() }
     }
 
+    // Osmdroid asks hosts to forward resume/pause to the MapView.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(mapViewRef, lifecycleOwner) {
+        val map = mapViewRef
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> map?.onResume()
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> map?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // GPS follow (mock locations arrive through the same providers).
     DisposableEffect(Unit) {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -374,6 +389,10 @@ fun MapNavScreen(onClose: () -> Unit) {
                     factory = { context ->
                         Configuration.getInstance().userAgentValue = context.packageName
                         MapView(context).apply {
+                            // Pinch-to-zoom is OFF by default in osmdroid:
+                            // setMultiTouchControls(true) creates the
+                            // MultiTouchController that handles it.
+                            setMultiTouchControls(true)
                             setTileSource(TileSourceFactory.MAPNIK)
                             controller.setZoom(15.0)
                             controller.setCenter(GeoPoint(11.25, 75.78))
