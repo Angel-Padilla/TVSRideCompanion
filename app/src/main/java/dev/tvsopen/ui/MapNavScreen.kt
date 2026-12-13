@@ -69,7 +69,6 @@ import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -363,18 +362,16 @@ fun MapNavScreen(onClose: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            // NOTE: CARTO dark tiles now require an API key (watermarked
+            // "API KEY REQUIRED" tiles in testing), so both themes use the
+            // standard keyless OSM tiles; only the app chrome goes dark.
             key(darkTiles) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
                         Configuration.getInstance().userAgentValue = context.packageName
                         MapView(context).apply {
-                            setTileSource(
-                                if (darkTiles) XYTileSource(
-                                    "CartoDark", 0, 19, 256, ".png",
-                                    arrayOf("https://basemaps.cartocdn.com/dark_all/"),
-                                ) else TileSourceFactory.MAPNIK,
-                            )
+                            setTileSource(TileSourceFactory.MAPNIK)
                             controller.setZoom(15.0)
                             controller.setCenter(GeoPoint(11.25, 75.78))
                             mapViewRef = this
