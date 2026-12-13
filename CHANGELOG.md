@@ -4,6 +4,13 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.13 — 2026-12-13 (versionCode 32)
+
+- In-app navigation map tiles: standard OpenStreetMap tiles in both themes.
+  The CARTO dark basemap now requires an API key (tiles come back
+  watermarked), so the app chrome follows the theme while the map stays
+  keyless.
+
 ## v0.3.12 — 2026-12-13 (versionCode 31)
 
 - In-app navigation is now full-featured: large next-turn banner with arrow
