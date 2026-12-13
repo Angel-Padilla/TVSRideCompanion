@@ -53,7 +53,7 @@ data class RouteData(
             val b = points[i + 1]
             val segLen = cumulativeM[i + 1] - cumulativeM[i]
             val proj = projectOnSegment(at, a, b)
-            val d = distanceM(at, proj)
+            val d = distanceM(at, proj.point)
             if (d < bestDist) {
                 bestDist = d
                 bestAlong = cumulativeM[i] + segLen * proj.fraction
