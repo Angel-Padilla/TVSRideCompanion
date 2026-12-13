@@ -4,6 +4,34 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.0.0 — 2026-12-14 (versionCode 47)
+
+Major release: in-app navigation graduates, and the 0.3.x hardening
+series ships as one stable line.
+
+- **In-app navigation (OpenStreetMap)**: keyless tiles, Nominatim
+  search with recent destinations, OSRM routing with alternatives,
+  spoken turn guidance at real distances, automatic rerouting, and
+  screen-off guidance. The map is full-bleed with floating overlays
+  (search pill, maneuver banner, Start/Stop, remaining/ETA pill,
+  zoom/recenter rail); Follow, Steps and route-alternatives live in a
+  Menu. Everything mirrors to the cluster over the same HUD as
+  provider-notification navigation — no Google account, no API key,
+  no TVS contact.
+- **Google Maps mirroring** end-to-end including screen-off, with the
+  pictogram/readout fixes from the 0.3.x line.
+- **Reliability**: GATT writes time out instead of wedging the link
+  forever; boot resume falls back correctly when the location
+  foreground-service type is refused from the background; sticky
+  restart and companion-presence auto-connect actually reconnect
+  (manifest feature declaration added); declining a caller-ID
+  permission now turns the switch off instead of leaving it
+  apparently on.
+- **Guidance correctness**: follow mode cancels only on a genuine
+  pan, voice guidance announces actual distances, progress tracking
+  is hinted to the rider's along-route position, and the engine
+  ticks on time so a stationary off-route rider still reroutes.
+
 ## v0.3.27 — 2026-12-13 (versionCode 46)
 
 - Extra-apps picker: suggestions no longer re-offer packages that are
