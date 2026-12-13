@@ -3,7 +3,8 @@ name: Android
 # Build every push, PR and tag; attach the APK as a workflow artifact.
 # GitHub Releases are NOT published automatically: never release a new
 # version without explicit owner permission for that specific version.
-# Past releases (all tags up to v0.3.27) stay published — never delete one.
+# The v0.3.14 release stays published — never delete it. Other versions
+# are artifacts-only (owner decision, 2026-12-14).
 # A new Release is published only on an explicit manual dispatch with
 # publish_release=true (owner permission per release).
 on:
