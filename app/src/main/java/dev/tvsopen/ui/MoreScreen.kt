@@ -631,20 +631,26 @@ private fun PackagePickerDialog(
     }
 
     val query = input.trim().lowercase()
-    val matches = remember(query, installed) {
+    // Suggestions exclude what's already Added (observed on device: Maps
+    // appeared in both lists, its Add button a silent no-op). `current` is
+    // a remember key so the pool refreshes on add/remove.
+    val matches = remember(query, installed, current) {
         val pool = if (query.isEmpty()) {
             installed.filter { app ->
                 val text = "${app.label} ${app.packageName}".lowercase()
                 // The "nav" hint also matches Android's own "Navigation Bar"
                 // system components, which cannot post a useful notification.
-                !app.packageName.startsWith("com.android.internal") &&
+                app.packageName !in current &&
+                    !app.packageName.startsWith("com.android.internal") &&
                     !text.contains("navigation bar") &&
                     !text.contains("navbar") &&
                     hints.any { h -> text.contains(h) }
             }
         } else {
             installed.filter {
-                it.label.lowercase().contains(query) || it.packageName.lowercase().contains(query)
+                it.packageName !in current &&
+                    (it.label.lowercase().contains(query) ||
+                        it.packageName.lowercase().contains(query))
             }
         }
         pool.take(8)

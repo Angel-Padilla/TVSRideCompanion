@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.27 — 2026-12-13 (versionCode 46)
+
+- Extra-apps picker: suggestions no longer re-offer packages that are
+  already in “Added” (Maps appeared in both lists with a no-op Add
+  button). The suggestion pool refreshes on add/remove.
+
 ## v0.3.26 — 2026-12-13 (versionCode 45)
 
 - Presence auto-connect can now actually associate: the manifest was
