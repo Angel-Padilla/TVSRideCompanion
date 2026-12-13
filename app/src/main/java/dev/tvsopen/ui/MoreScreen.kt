@@ -483,8 +483,9 @@ fun MoreScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                "This build declares no INTERNET permission and makes no " +
-                                    "network calls at all. Nothing is sent anywhere.",
+                                "Network access is used only for in-app navigation (map tiles, " +
+                                    "place search and routing to fixed OpenStreetMap/OSRM hosts). " +
+                                    "Nothing is sent to TVS.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Spacer(Modifier.height(10.dp))
@@ -518,7 +519,7 @@ fun MoreScreen(
                     Icon(Icons.Filled.Science, null)
                     Text("TVSRide", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "No account. No TVS server. No network access at all.",
+                        "No account. No TVS server. Network is for in-app maps only.",
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                     )

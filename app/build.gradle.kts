@@ -111,6 +111,13 @@ dependencies {
     // the double-division bug that made the odometer read 10x low was invisible
     // to the compiler and to every smoke test on a disconnected phone.
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM tests (the android.jar stub throws).
+    testImplementation("org.json:json:20240303")
+
+    // Embedded OpenStreetMap view for in-app navigation (see
+    // dev.tvsopen.nav.maps). Pinned, not ranged: tile fetching behaviour
+    // must not shift under a future release unreviewed.
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
 }
 

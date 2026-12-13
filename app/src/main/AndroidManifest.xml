@@ -9,12 +9,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- No INTERNET permission: this build makes no network calls at all.
-         An embedded-map feature was planned (and an unused map library
-         declared) but never shipped; both were removed rather than carry a
-         permission and privacy story for code that does not exist. If
-         embedded maps land, re-add the permission together with the code
-         and pin the new merged set in CI. -->
+    <!-- In-app navigation only (dev.tvsopen.nav.maps): OpenStreetMap tiles,
+         Nominatim place search and OSRM routing against fixed public hosts.
+         No account, no API key, no TVS contact, no telemetry upload. Every
+         other package in the app is offline; CI pins the exact merged
+         permission set so additions here are reviewed changes. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Read navigation from any maps app -->
     <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
@@ -62,12 +63,13 @@
          READ_CALL_LOG     - missed calls, which the cluster shows like an SMS
          READ_CONTACTS     - resolve a number to a name for the display
 
-         What the data can do: nothing leaves the device. The app declares
-         no INTERNET permission and makes no network calls; the only
-         consumers are the caller-ID formatter (renders as bytes on the
-         cluster) and the on-device contact resolver. CI asserts the exact
-         merged permission set, so a future addition here is a reviewed
-         change, not a silent merge.
+         What the data can do: nothing leaves the device. The only network
+         use in the app is in-app navigation (map tiles/search/routing in
+         dev.tvsopen.nav.maps), which never sees contact or call-log data;
+         the only consumers of this data are the caller-ID formatter
+         (renders as bytes on the cluster) and the on-device contact
+         resolver. CI asserts the exact merged permission set, so a future
+         addition here is a reviewed change, not a silent merge.
 
          NOT requested: ANSWER_PHONE_CALLS and CALL_PHONE. Both are hard
          restricted from Android 10 — only the app the user has set as the
@@ -84,11 +86,12 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- No TVS contact, enforced by architecture rather than by audit.
-         The app declares no INTERNET permission and never opens a
-         connection: no TVS account, no registration, no SmartXonnect
-         backend calls, and no telemetry upload. Contact and call-log data
-         stay on the device — they are read only to render caller ID as
-         bytes on the cluster. -->
+         The app never talks to TVS: no account, no registration, no
+         SmartXonnect backend calls, and no telemetry upload. The only
+         network connections anywhere are in-app navigation's tile/search/
+         routing calls to fixed OSM/OSRM/Nominatim hosts (see above).
+         Contact and call-log data stay on the device — they are read only
+         to render caller ID as bytes on the cluster. -->
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 

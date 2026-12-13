@@ -100,9 +100,9 @@ jobs:
       - name: Unit tests and build
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
-      # The merged permission set is asserted EXACTLY. The app declares no
-      # INTERNET permission and makes no network calls (an unused map
-      # library and its permission were removed in v0.3.9). Exactness is the
+      # The merged permission set is asserted EXACTLY. INTERNET is declared
+      # solely for in-app navigation (OSM tiles/search/OSRM routing in
+      # dev.tvsopen.nav.maps); no other package opens connections. Exactness is the
       # point: a dependency merge silently adding a permission (or dropping
       # a load-bearing one such as FOREGROUND_SERVICE_CONNECTED_DEVICE)
       # fails here instead of shipping unreviewed. The DYNAMIC_RECEIVER
@@ -123,6 +123,7 @@ jobs:
           android.permission.ACCESS_BACKGROUND_LOCATION
           android.permission.ACCESS_COARSE_LOCATION
           android.permission.ACCESS_FINE_LOCATION
+          android.permission.ACCESS_NETWORK_STATE
           android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
           android.permission.BLUETOOTH
           android.permission.BLUETOOTH_ADMIN
@@ -131,6 +132,7 @@ jobs:
           android.permission.FOREGROUND_SERVICE
           android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
           android.permission.FOREGROUND_SERVICE_LOCATION
+          android.permission.INTERNET
           android.permission.POST_NOTIFICATIONS
           android.permission.QUERY_ALL_PACKAGES
           android.permission.READ_CALL_LOG
@@ -149,7 +151,7 @@ jobs:
             echo "::error::merged permission set differs from expected-permissions.txt"
             exit 1
           fi
-          echo "OK: merged permission set matches exactly (no INTERNET)"
+          echo "OK: merged permission set matches exactly"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -189,9 +191,9 @@ jobs:
           access so navigation mirroring can read turn-by-turn from your maps
           app.
 
-          This build declares no `INTERNET` permission and makes no network
-          calls. It talks to no TVS server, needs no account, and uploads no
-          telemetry."""
+          Network access is used only by in-app navigation (OpenStreetMap
+          tiles, Nominatim search, OSRM routing). It talks to no TVS
+          server, needs no account, and uploads no telemetry."""
           body = template + ("\n\n## Changes\n\n" + section if section else "") + "\n"
           pathlib.Path("release-notes.md").write_text(body)
           print(f"changelog section for {tag}: {'found' if section else 'MISSING'}")

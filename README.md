@@ -12,9 +12,10 @@ Google Maps / MapMyIndia / Organic Maps / Waze
   NotificationListenerService  ──►  pictogram + text  ──►  BLE  ──►  cluster
 ```
 
-The app declares **no `INTERNET` permission** and makes no network calls.
-It never contacts TVS or uploads data, and contact/call-log data stays on
-the device.
+Network access (`INTERNET`) is used only by in-app navigation: OpenStreetMap
+tiles, Nominatim search and OSRM routing against fixed public hosts, with no
+account or API key. It never contacts TVS or uploads data, and
+contact/call-log data stays on the device.
 
 ---
 
@@ -123,8 +124,7 @@ connected on 2026-10-13 (below). The cluster is currently out of service, so no
 further hardware pass is possible.
 
 CI runs `:app:testDebugUnitTest :app:assembleDebug` with two workers and asserts
-the merged manifest's permission set **exactly** (including that no
-`INTERNET` permission is declared), alongside the BLE and
+the merged manifest's permission set **exactly**, alongside the BLE and
 `POST_NOTIFICATIONS` permissions;
 `ANSWER_PHONE_CALLS` and `CALL_PHONE` stay absent. The app has been installed
 and driven on a real device many times — which is how the Overview/Log tab swap,
@@ -308,8 +308,8 @@ Adding a model means writing one `ProtocolDriver`. The transport does not change
 - **Find my scooter** — injects the flag into the keepalive packet
 - **Live telemetry** — speed, odometer, fuel, trip, engine temp, service status
 - **Find and connect** — unfiltered BLE scan by default (service-UUID filter available)
-- **No network at all** — no `INTERNET` permission, no TVS server, nothing
-  is uploaded anywhere
+- **No TVS server** — network access is only in-app navigation (OSM tiles,
+  search, OSRM routing); nothing is uploaded anywhere
 - **Explicit `Exit app`** in More stops the foreground service and companion
   observation before closing the app; preferences and rides are kept
 - **Back to exit** — Back returns to Home, then asks: `Stop & exit` or
@@ -338,8 +338,8 @@ two-worker invocation a local build would use:
 The 2-core budget is passed on the command line, not committed to
 `gradle.properties` (which would also throttle CI); see [AGENTS.md](AGENTS.md)
 and [BUILD.md](docs/BUILD.md). CI (`.github/workflows/android.yml`) runs the
-tests, asserts the merged permission set **exactly** (no `INTERNET`) along
-with the BLE and `POST_NOTIFICATIONS` permissions, keeps
+tests, asserts the merged permission set **exactly** along with the BLE
+and `POST_NOTIFICATIONS` permissions, keeps
 `ANSWER_PHONE_CALLS`/`CALL_PHONE`
 **absent**, and attaches the APK to a release on a `v*` tag.
 

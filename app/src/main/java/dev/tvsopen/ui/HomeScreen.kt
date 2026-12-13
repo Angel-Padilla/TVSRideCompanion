@@ -89,6 +89,7 @@ fun HomeScreen(
     onFindMyChange: (Boolean) -> Unit,
     onNavMirrorChange: (Boolean) -> Unit,
     onStartNavigation: () -> Unit,
+    onOpenInAppNav: () -> Unit,
     onRideModeChange: (Boolean) -> Unit,
     onOpenOverview: () -> Unit,
     onConnect: () -> Unit,
@@ -156,7 +157,7 @@ fun HomeScreen(
             Spacer(Modifier.height(20.dp))
             SectionLabel("While riding")
         }
-        if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation)
+        if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)
         if (shows(HomeCard.FIND_MY)) {
             Spacer(Modifier.height(12.dp))
             FindMyCard(findMyEnabled, onFindMyChange)
@@ -350,6 +351,7 @@ private fun MirrorNavCard(
     enabled: Boolean,
     onChange: (Boolean) -> Unit,
     onStartNavigation: () -> Unit,
+    onOpenInAppNav: () -> Unit,
 ) {
     val hud by Session.hud.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth()) {
@@ -372,6 +374,14 @@ private fun MirrorNavCard(
             Icon(Icons.Filled.Navigation, contentDescription = null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Start navigation")
+        }
+        Spacer(Modifier.height(8.dp))
+        // Keyless in-app navigation (OSM/OSRM): generates maneuvers on this
+        // phone and mirrors them exactly like a provider notification.
+        OutlinedButton(onClick = onOpenInAppNav, Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Place, contentDescription = null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("In-app navigation (OSM)")
         }
     }
 }

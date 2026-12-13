@@ -296,6 +296,7 @@ class MainActivity : AppCompatActivity() {
             mutableStateOf(RidePrefs.load(this@MainActivity).findMyEnabled)
         }
         var showNavPicker by rememberSaveable { mutableStateOf(false) }
+        var showInAppNav by rememberSaveable { mutableStateOf(false) }
         var showExitConfirm by rememberSaveable { mutableStateOf(false) }
         // On by default: mirroring is the app's reason to exist.
         //
@@ -397,7 +398,7 @@ class MainActivity : AppCompatActivity() {
                     // full-screen takeover with its own back arrow, so a live
                     // nav bar underneath was an affordance that lied: tapping a
                     // tab highlighted it and left you exactly where you were.
-                    if (!scanning.value) NavigationBar {
+                    if (!scanning.value && !showInAppNav) NavigationBar {
                         NavigationBarItem(
                             selected = tab == 0,
                             onClick = { tab = 0 },
@@ -426,7 +427,9 @@ class MainActivity : AppCompatActivity() {
                 },
             ) { padding ->
                 androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
-                    if (scanning.value) {
+                    if (showInAppNav) {
+                        MapNavScreen(onClose = { showInAppNav = false })
+                    } else if (scanning.value) {
                         // Full-screen takeover rather than a dialog: the scan has
                         // a filter switch, a list and a model picker, and a
                         // dialog would either clip or cover the nav bar.
@@ -454,6 +457,7 @@ class MainActivity : AppCompatActivity() {
                             vehicleModel = activeModel,
                             navMirroring = navMirroring,
                             onStartNavigation = { showNavPicker = true },
+                            onOpenInAppNav = { showInAppNav = true },
                             onFindMyChange = { on ->
                                 findMy = on
                                 // Persist now: sent to the service below, but
