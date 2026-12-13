@@ -21,7 +21,7 @@ contact/call-log data stays on the device.
 
 ## Status
 
-Current release: **v0.3.9** (versionCode 28, 2026-12-11) —
+Current release: **v0.3.10** (versionCode 29, 2026-12-13) —
 [tagged release](https://github.com/athulkrishna2015/TVSRideCompanion/releases/tag/v0.3.8).
 
 | Area | State |
