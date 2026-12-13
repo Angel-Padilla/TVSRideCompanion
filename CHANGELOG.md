@@ -4,6 +4,16 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.23 — 2026-12-13 (versionCode 42)
+
+- More → Alerts: declining a caller-ID permission (phone state, contacts
+  or call log) now actually turns "Phone & app calls" off. The switch and
+  its preference previously stayed On after a denial — at first run and
+  via the toggle's re-ask alike — claiming caller display was active with
+  no permission behind it. The preference reverts on denial and the
+  switch re-reads it on resume; toggling on again re-asks only what is
+  still missing.
+
 ## v0.3.22 — 2026-12-13 (versionCode 41)
 
 - In-app navigation: the guidance engine now also ticks once a second

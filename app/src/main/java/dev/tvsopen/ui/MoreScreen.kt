@@ -304,6 +304,14 @@ fun MoreScreen(
 
         item {
             var mirrorCalls by remember { mutableStateOf(prefs.mirrorPhoneCalls) }
+            // Same resume-re-read as DozeCard: MainActivity's permission
+            // callback reverts the pref when a caller-ID permission is
+            // declined, and this switch must pick that up instead of
+            // keeping the optimistic On it was flipped with.
+            LifecycleResumeEffect(Unit) {
+                mirrorCalls = prefs.mirrorPhoneCalls
+                onPauseOrDispose { }
+            }
             var mirrorMessages by remember { mutableStateOf(prefs.mirrorMessages) }
             var anyApp by remember { mutableStateOf(prefs.mirrorAnyAppNotifications) }
             var mirrorText by remember { mutableStateOf(prefs.mirrorMessageText) }

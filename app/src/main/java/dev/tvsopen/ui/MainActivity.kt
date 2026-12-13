@@ -107,6 +107,24 @@ class MainActivity : AppCompatActivity() {
                 showBleSettingsNeeded.value = true
             }
 
+            // The caller-ID mirror switch must not stay On without its
+            // permissions. Declining any of the three — at first run, or in
+            // the More toggle's re-ask — reverts the pref (the switch syncs
+            // from it on resume). Toggling on again re-asks only what is
+            // still missing, so a partial grant is recoverable.
+            val callerIdDenied = denied.any {
+                it == Manifest.permission.READ_PHONE_STATE ||
+                    it == Manifest.permission.READ_CONTACTS ||
+                    it == Manifest.permission.READ_CALL_LOG
+            }
+            if (callerIdDenied) {
+                val ridePrefs = RidePrefs.load(this)
+                if (ridePrefs.mirrorPhoneCalls) {
+                    ridePrefs.mirrorPhoneCalls = false
+                    Log.i("MainActivity", "caller-ID permission declined; call mirroring off")
+                }
+            }
+
             // A permission request can be initiated by Scan or a specific
             // service action, not only by first launch. Resume that exact
             // operation; falling through to the first-run remembered-device
@@ -620,13 +638,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Removed: `requestCallerIdPermissions` plus its launcher.
-     *
-     * It was defined but never called — the first-run flow requests the same
-     * three permissions through `permissionLauncher`, and nothing else asked on
-     * demand. Worse, its `onResult` was only invoked on the all-granted path;
-     * a partial grant dropped the result entirely. Dead code with a live bug in
-     * it is worse than no code.
+     * Caller-ID permissions are requested on demand by
+     * [requestCallerIdPermissions] below (through the shared
+     * [permissionLauncher]); the result callback reverts the
+     * `mirrorPhoneCalls` pref when any of the three is declined, so the
+     * More switch never reads On without a permission behind it.
      */
 
     private fun requestBlePermissions() {
