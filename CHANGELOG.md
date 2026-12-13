@@ -4,6 +4,13 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.20 — 2026-12-13 (versionCode 39)
+
+- BLE transport: a GATT write that the stack never answers no longer wedges
+  the write lock forever (it silently killed keepalive, navigation frames
+  and rider-name updates on 2026-12-13). Writes now time out after 3 s, the
+  link is closed, and the existing reconnect backoff takes over.
+
 ## v0.3.19 — 2026-12-13 (versionCode 38)
 
 - In-app navigation: rotating the device no longer loses the navigation

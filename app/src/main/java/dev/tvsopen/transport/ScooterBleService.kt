@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -294,32 +295,46 @@ class ScooterBleService(private val context: Context) {
         // Explicit <Boolean>: the lambda's last expression is a conditional on
         // `cont.resume(...)` which returns Unit, so inference would pick the
         // wrong T and `ok` would be typed as the continuation result itself.
-        val ok = suspendCancellableCoroutine<Boolean> { cont ->
-            val result = try {
-                // The 3-argument overload exists only on API 33+. Calling it on
-                // an older phone throws NoSuchMethodError and takes the writer
-                // down, so the legacy path sets the value and type on the
-                // characteristic first — that is the only form API 26-32 has.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    g.writeCharacteristic(
-                        ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
-                    ) == BluetoothGatt.GATT_SUCCESS
-                } else {
-                    @Suppress("DEPRECATION")
-                    ch.value = bytes
-                    @Suppress("DEPRECATION")
-                    ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                    @Suppress("DEPRECATION")
-                    g.writeCharacteristic(ch)
+        // The timeout matters: a write whose stack call never returns would
+        // otherwise hold writeLock forever, wedging every later writer
+        // (keepalive, nav, rider name) with no disconnect ever published.
+        // Observed on the simulator link at 21:57: pings simply stopped.
+        val ok = withTimeoutOrNull(WRITE_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                val result = try {
+                    // The 3-argument overload exists only on API 33+. Calling it on
+                    // an older phone throws NoSuchMethodError and takes the writer
+                    // down, so the legacy path sets the value and type on the
+                    // characteristic first — that is the only form API 26-32 has.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeCharacteristic(
+                            ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
+                        ) == BluetoothGatt.GATT_SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ch.value = bytes
+                        @Suppress("DEPRECATION")
+                        ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        @Suppress("DEPRECATION")
+                        g.writeCharacteristic(ch)
+                    }
+                } catch (e: SecurityException) {
+                    Log.e(TAG, "write refused: ${e.message}")
+                    false
                 }
-            } catch (e: SecurityException) {
-                Log.e(TAG, "write refused: ${e.message}")
-                false
+                // resumeWith, not resume: the `resume` extension on Continuation is
+                // ambiguous against CancellableContinuation's member here, and the
+                // inferred type leaks into `ok`.
+                cont.resumeWith(Result.success(result))
             }
-            // resumeWith, not resume: the `resume` extension on Continuation is
-            // ambiguous against CancellableContinuation's member here, and the
-            // inferred type leaks into `ok`.
-            cont.resumeWith(Result.success(result))
+        }
+        if (ok == null) {
+            // Timed out: the stack never answered. Fail the link loudly so
+            // reconnect logic (not a wedged lock) owns recovery.
+            Log.e(TAG, "write timed out after ${WRITE_TIMEOUT_MS}ms; closing link")
+            closeGatt(g)
+            _state.value = ConnectionState.DISCONNECTED
+            return@withLock false
         }
         if (ok) {
             // Re-arm the outage warning: the link came back, so the next drop is
@@ -684,6 +699,9 @@ class ScooterBleService(private val context: Context) {
 
         /** Max wait for the write characteristic after a GATT connect. */
         private const val WRITE_READY_WAIT_MS = 2_000L
+
+        /** A single GATT write may not hold the write lock longer than this. */
+        private const val WRITE_TIMEOUT_MS = 3_000L
 
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
