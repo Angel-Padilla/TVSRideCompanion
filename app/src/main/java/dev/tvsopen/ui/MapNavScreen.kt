@@ -101,7 +101,10 @@ fun MapNavScreen(onClose: () -> Unit) {
     var destination by remember { mutableStateOf<LatLon?>(null) }
     var destLabel by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<PlaceResult>>(emptyList()) }
-    var recents by remember { mutableStateOf(prefs.recentDestinations) }
+    var recents by remember {
+        // Older builds recorded dropped pins as recents; don't show those.
+        mutableStateOf(prefs.recentDestinations.filter { !it.startsWith("Dropped pin|") })
+    }
     var routes by remember { mutableStateOf<List<RouteData>>(emptyList()) }
     var routeIdx by remember { mutableStateOf(0) }
     val route = routes.getOrNull(routeIdx)
@@ -132,13 +135,25 @@ fun MapNavScreen(onClose: () -> Unit) {
         }
     }
 
+    // Last programmatic camera centre, used to tell our own setCenter calls
+    // apart from user pans in the MapListener (both fire onScroll).
+    val lastProgrammaticRef = remember { LongArray(1) }
+    fun centerProgrammatic(map: MapView, at: LatLon) {
+        lastProgrammaticRef[0] = System.currentTimeMillis()
+        map.controller.setCenter(GeoPoint(at.lat, at.lon))
+    }
+
     fun setDestination(label: String, at: LatLon) {
         destination = at
         destLabel = label
         searchResults = emptyList()
         status = "Found: $label"
-        prefs.addRecentDestination("$label|${at.lat},${at.lon}")
-        recents = prefs.recentDestinations
+        // Dropped pins are exploratory taps, not places worth recalling:
+        // recording each one flooded Recents with identical labels.
+        if (label != "Dropped pin") {
+            prefs.addRecentDestination("$label|${at.lat},${at.lon}")
+            recents = prefs.recentDestinations
+        }
     }
 
     BackHandler { stopNav(); onClose() }
@@ -198,7 +213,7 @@ fun MapNavScreen(onClose: () -> Unit) {
     LaunchedEffect(myLoc) {
         val at = myLoc
         if (at != null && !centeredInitially) {
-            mapViewRef?.controller?.setCenter(GeoPoint(at.lat, at.lon))
+            mapViewRef?.let { centerProgrammatic(it, at) }
             centeredInitially = true
         }
     }
@@ -417,7 +432,12 @@ fun MapNavScreen(onClose: () -> Unit) {
                             // cancel follow.
                             addMapListener(object : org.osmdroid.events.MapAdapter() {
                                 override fun onScroll(event: org.osmdroid.events.ScrollEvent): Boolean {
-                                    follow = false
+                                    // Ignore the scroll events our own
+                                    // programmatic centering causes; only a
+                                    // genuine user pan cancels follow.
+                                    if (System.currentTimeMillis() - lastProgrammaticRef[0] > 500) {
+                                        follow = false
+                                    }
                                     return false
                                 }
                             })
@@ -457,7 +477,7 @@ fun MapNavScreen(onClose: () -> Unit) {
                             // before that the rider explores freely (the
                             // recenter button jumps back to GPS position).
                             if (follow && navigating) {
-                                map.controller.setCenter(GeoPoint(at.lat, at.lon))
+                                centerProgrammatic(map, at)
                                 val b = bearingDeg
                                 map.setMapOrientation(if (b != null) -b else 0f)
                             }
@@ -475,7 +495,9 @@ fun MapNavScreen(onClose: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         follow = true
-                        myLoc?.let { mapViewRef?.controller?.setCenter(GeoPoint(it.lat, it.lon)) }
+                        val at = myLoc
+                        val map = mapViewRef
+                        if (at != null && map != null) centerProgrammatic(map, at)
                     },
                 ) { Text("◎") }
             }

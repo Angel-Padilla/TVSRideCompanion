@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.18 — 2026-12-13 (versionCode 37)
+
+- In-app navigation: follow mode no longer cancels itself — programmatic
+  centering is timestamp-guarded so only a genuine user pan turns follow
+  off. Dropped pins are no longer recorded as recent destinations.
+
 ## v0.3.17 — 2026-12-13 (versionCode 36)
 
 - In-app navigation: fix the follow-cancel listener signatures
