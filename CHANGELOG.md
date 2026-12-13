@@ -4,6 +4,19 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.10 — 2026-12-13 (versionCode 29)
+
+- In-app navigation (keyless): new **In-app navigation (OSM)** screen with an
+  OpenStreetMap view, Nominatim place search and OSRM routing — its own
+  maneuver engine publishes into the same HUD/session pipeline as provider
+  notifications, so turn-by-turn reaches the cluster with no other maps app
+  involved. Network access (`INTERNET`) is used only by this feature, against
+  fixed OSM/OSRM/Nominatim hosts; CI continues to assert the exact merged
+  permission set.
+- Verified end-to-end on a tablet against the laptop cluster simulator with
+  a mock-GPS ride: Google Maps navigation (including with the screen off)
+  and in-app navigation both mirror distance, ETA and pictogram updates.
+
 ## v0.3.9 — 2026-12-11 (versionCode 28)
 
 Full-codebase review release. Highlights:
