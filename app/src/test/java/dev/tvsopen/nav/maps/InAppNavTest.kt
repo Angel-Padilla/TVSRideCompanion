@@ -87,6 +87,60 @@ class InAppNavTest {
     }
 
     @Test
+    fun `voice bucket fires smallest threshold still ahead`() {
+        // First fix already 100 m from the turn: bucket 150, NOT 350
+        // (the old firstOrNull announced "In 350 meters" at 100 m).
+        assertEquals(150, announceBucketFor(Int.MAX_VALUE, 100))
+        assertEquals(350, announceBucketFor(Int.MAX_VALUE, 340))
+        assertEquals(60, announceBucketFor(Int.MAX_VALUE, 59))
+        // Each bucket fires only once per instruction.
+        assertEquals(null, announceBucketFor(350, 340))
+        assertEquals(150, announceBucketFor(350, 140))
+        assertEquals(null, announceBucketFor(150, 140))
+        assertEquals(60, announceBucketFor(150, 59))
+        assertEquals(null, announceBucketFor(60, 10))
+        // Nothing to announce beyond the largest threshold.
+        assertEquals(null, announceBucketFor(Int.MAX_VALUE, 400))
+    }
+
+    @Test
+    fun `hint keeps progress on the near leg of a loop route`() {
+        // Out east along lat 0, back west ~22 m north of it: the two legs
+        // are ~22 m apart, so a global nearest-segment search can snap
+        // progress between them. With a hint near the start, the rider on
+        // the RETURN leg (22 m from the outbound leg) must stay near the
+        // outbound position instead of jumping to the return leg.
+        val pts = listOf(
+            LatLon(0.0, 0.0),
+            LatLon(0.0, 0.01),
+            LatLon(0.0002, 0.01),
+            LatLon(0.0002, 0.0),
+        )
+        val cum = ArrayList<Double>()
+        var acc = 0.0
+        cum.add(0.0)
+        for (i in 1 until pts.size) {
+            acc += distanceM(pts[i - 1], pts[i])
+            cum.add(acc)
+        }
+        val route = RouteData(
+            pts, cum,
+            steps = listOf(RouteStep(0.0, acc, "Loop", 7, "Loop")),
+            totalDistanceM = acc,
+            totalDurationS = 600.0,
+        )
+        val onReturn = LatLon(0.0002, 0.005) // midway along the return leg
+        val global = route.alongM(onReturn)
+        assertTrue("global=$global", global > cum[1] + 400) // return leg
+        val hinted = route.alongM(onReturn, hintM = 100.0)
+        assertTrue("hinted=$hinted", hinted in 400.0..750.0) // outbound leg
+        // A genuine detour still falls back to the global answer: a point
+        // far from the hinted window reports its true along position.
+        val farHint = route.alongM(onReturn, hintM = global)
+        assertTrue("farHint=$farHint", kotlin.math.abs(farHint - global) < 60)
+    }
+
+    @Test
     fun `osrm json parses geometry steps and totals`() {
         val json = """
         {"code":"Ok","routes":[{

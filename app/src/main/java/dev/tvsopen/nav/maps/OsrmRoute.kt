@@ -44,22 +44,51 @@ data class RouteData(
     val totalDurationS: Double,
 ) {
     /** Distance along the route of the nearest point to [at] (projection). */
-    fun alongM(at: LatLon): Double {
+    fun alongM(at: LatLon): Double = alongM(at, hintM = null)
+
+    /**
+     * Along-route distance, optionally biased to stay near [hintM] (the
+     * rider's last known along-route position).
+     *
+     * The global nearest-segment search alone snaps badly on routes that
+     * pass near themselves — a loop road, a cul-de-sac out-and-back, or
+     * parallel carriageways a few metres apart can jump progress to a
+     * far-away part of the route that happens to be a metre closer. With a
+     * hint, the best segment inside a ±[HINT_WINDOW_M] window wins when it
+     * is within [HINT_ACCEPT_SLACK_M] of the global best distance; a real
+     * detour (local best far away) still falls back to the global answer.
+     */
+    fun alongM(at: LatLon, hintM: Double?): Double {
         if (points.size < 2) return 0.0
         var bestDist = Double.MAX_VALUE
         var bestAlong = 0.0
+        var localDist = Double.MAX_VALUE
+        var localAlong = 0.0
         for (i in 0 until points.size - 1) {
             val a = points[i]
             val b = points[i + 1]
             val segLen = cumulativeM[i + 1] - cumulativeM[i]
             val proj = projectOnSegment(at, a, b)
             val d = distanceM(at, proj.point)
+            val along = cumulativeM[i] + segLen * proj.fraction
             if (d < bestDist) {
                 bestDist = d
-                bestAlong = cumulativeM[i] + segLen * proj.fraction
+                bestAlong = along
+            }
+            if (hintM != null &&
+                cumulativeM[i + 1] >= hintM - HINT_WINDOW_M &&
+                cumulativeM[i] <= hintM + HINT_WINDOW_M &&
+                d < localDist
+            ) {
+                localDist = d
+                localAlong = along
             }
         }
-        return bestAlong
+        return if (hintM != null && localDist <= bestDist + HINT_ACCEPT_SLACK_M) {
+            localAlong
+        } else {
+            bestAlong
+        }
     }
 
     data class Proj(val point: LatLon, val fraction: Double)
@@ -83,6 +112,12 @@ data class RouteData(
         )
     }
 }
+
+/** Half-window (metres of route) searched around the along-route hint. */
+private const val HINT_WINDOW_M = 400.0
+
+/** Accept the in-window segment when at most this much farther than global. */
+private const val HINT_ACCEPT_SLACK_M = 25.0
 
 fun distanceM(a: LatLon, b: LatLon): Double {
     val r = 6_371_000.0
@@ -214,6 +249,8 @@ data class NavProgress(
     val remainingMeters: Double,
     /** Perpendicular distance from the route geometry, metres (0 when on-route). */
     val offRouteM: Double = 0.0,
+    /** Along-route position this progress was computed at, metres. */
+    val alongM: Double = 0.0,
 )
 
 /** Minimum distance from [at] to any route segment. */
@@ -231,6 +268,16 @@ fun offRouteM(route: RouteData, at: LatLon): Double {
 /** Progress at a geographic position (along-route + off-route distance). */
 fun progressAt(route: RouteData, at: LatLon): NavProgress {
     val along = route.alongM(at)
+    return progressAt(route, along).copy(offRouteM = offRouteM(route, at))
+}
+
+/**
+ * Progress at a geographic position, biased to stay near [hintAlongM] (the
+ * previous along-route position) so parallel/looping geometry cannot snap
+ * progress across the route. See [RouteData.alongM] with a hint.
+ */
+fun progressAt(route: RouteData, at: LatLon, hintAlongM: Double?): NavProgress {
+    val along = route.alongM(at, hintAlongM)
     return progressAt(route, along).copy(offRouteM = offRouteM(route, at))
 }
 
@@ -260,6 +307,7 @@ fun progressAt(route: RouteData, alongM: Double): NavProgress {
             etaMinutes = etaMin,
             pictogram = 8,
             remainingMeters = remainingTotal,
+            alongM = alongM,
         )
     } else {
         NavProgress(
@@ -269,6 +317,7 @@ fun progressAt(route: RouteData, alongM: Double): NavProgress {
             etaMinutes = etaMin,
             pictogram = next.pictogram,
             remainingMeters = remainingTotal,
+            alongM = alongM,
         )
     }
 }

@@ -33,10 +33,18 @@ class VoiceGuide(context: Context) {
             lastInstruction = p.instruction
             lastBucketM = Int.MAX_VALUE
         }
-        val bucket = THRESHOLDS_M.firstOrNull { lastBucketM > it && p.distanceMeters <= it }
-            ?: return
+        val bucket = announceBucketFor(lastBucketM, p.distanceMeters) ?: return
         lastBucketM = bucket
-        val text = if (bucket >= 60) "In $bucket meters, ${p.instruction}" else p.instruction
+        // Speak the ACTUAL distance, not the bucket edge: when navigation
+        // starts (or reroutes) already inside the 350 m bucket — say 100 m
+        // from the first turn — announcing "In 350 meters" would be flat
+        // wrong. The bucket only decides WHEN to speak.
+        val text = if (bucket > 60) {
+            "In ${p.distanceMeters} meters, ${p.instruction}"
+        } else {
+            p.instruction
+        }
+        Log.i("VoiceGuide", "announce bucket=${bucket}m at=${p.distanceMeters}m: $text")
         if (ready) {
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "inapp-nav")
         }
@@ -48,8 +56,22 @@ class VoiceGuide(context: Context) {
         tts = null
         ready = false
     }
+}
 
-    private companion object {
-        val THRESHOLDS_M = listOf(350, 150, 60)
-    }
+/**
+ * The guidance bucket to announce now, or null to stay quiet.
+ *
+ * Buckets are the distance thresholds (350/150/60 m) the rider crosses on
+ * the way to a maneuver; each fires once per instruction. When the first
+ * fix for an instruction is already deep inside a bucket — navigation
+ * starts 100 m from the turn — the bucket that fires is the SMALLEST
+ * threshold still >= the distance (150), not the largest (350): the
+ * previous firstOrNull picked 350 and spoke a wrong "350 meters".
+ * Pure and top-level so it is unit-testable without Android TTS.
+ */
+fun announceBucketFor(lastBucketM: Int, distanceMeters: Int): Int? {
+    val thresholds = listOf(350, 150, 60)
+    return thresholds
+        .filter { it < lastBucketM && distanceMeters <= it }
+        .minOrNull()
 }

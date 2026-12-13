@@ -4,6 +4,28 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.21 — 2026-12-13 (versionCode 40)
+
+- In-app navigation: the map is now full-bleed with floating overlays
+  instead of stacked panels that squeezed it to a strip (in landscape the
+  map was ~100 px tall). Search lives behind a pill, Follow/Steps/
+  route-alternatives/Stop moved into a Menu (Steps open as a dialog),
+  Start/Stop sits bottom-left, remaining/ETA bottom-center, and zoom/
+  recenter on the right rail.
+- Follow mode can no longer switch itself off: the map's initial
+  programmatic centring sometimes fires its scroll event >500 ms late,
+  which looked exactly like a user pan. Follow now cancels only on a
+  genuine single-finger pan past touch slop (pinch/taps never cancel it),
+  and the map returns to north-up when follow is off instead of staying
+  at the last heading.
+- Voice guidance announces the actual distance to the turn; starting a
+  navigation already 100 m from the turn no longer says "350 meters".
+- Progress tracking is biased to the rider's last along-route position, so
+  loop/parallel geometry cannot snap progress across the route; the
+  keyboard search key now submits a search; a missing GPS fix says so
+  instead of leaving Start silently disabled; a reroute finishing after
+  Stop no longer resurrects the route.
+
 ## v0.3.20 — 2026-12-13 (versionCode 39)
 
 - BLE transport: a GATT write that the stack never answers no longer wedges
