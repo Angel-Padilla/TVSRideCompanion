@@ -52,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -265,7 +266,20 @@ fun MapNavScreen(onClose: () -> Unit) {
     // Engine tick: publish the current instruction into Session HUD, which
     // NavigationBridge mirrors to the cluster exactly like a provider post.
     // Also speaks thresholds and reroutes when well off the route.
-    LaunchedEffect(myLoc, route, navigating) {
+    //
+    // The 1 s tick matters: the effect below is keyed on myLoc, and a fix
+    // equal to the previous one (rider stationary, provider repeating a
+    // fix) does not relaunch it — so the off-route timer would never fire
+    // for a rider stopped off-route. Ticking on time as well as on fixes
+    // keeps reroute (and the ETA clock) alive regardless of the fix stream.
+    var engineTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(navigating, route) {
+        while (navigating && route != null) {
+            kotlinx.coroutines.delay(1_000)
+            engineTick++
+        }
+    }
+    LaunchedEffect(myLoc, route, navigating, engineTick) {
         val r = route
         val at = myLoc
         if (navigating && r != null && at != null) {

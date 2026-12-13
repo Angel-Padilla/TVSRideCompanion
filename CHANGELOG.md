@@ -4,6 +4,14 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.22 — 2026-12-13 (versionCode 41)
+
+- In-app navigation: the guidance engine now also ticks once a second
+  while navigating, not only on new GPS fixes. A rider stopped off-route
+  (or a provider repeating an identical fix) previously never triggered
+  the reroute timer, because an unchanged position does not relaunch the
+  effect that evaluates it.
+
 ## v0.3.21 — 2026-12-13 (versionCode 40)
 
 - In-app navigation: the map is now full-bleed with floating overlays
