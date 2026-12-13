@@ -19,8 +19,8 @@ class VoiceGuide(context: Context) {
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val ok = tts?.setLanguage(Locale.getDefault()) != TextToSpeech.LANG_NOT_SUPPORTED &&
-                    tts?.setLanguage(Locale.getDefault()) != TextToSpeech.LANG_NOT_AVAILABLE
+                // setLanguage returns >= 0 when a voice for the locale exists.
+                val ok = (tts?.setLanguage(Locale.getDefault()) ?: -1) >= 0
                 ready = ok
                 if (!ok) Log.w("VoiceGuide", "TTS language unavailable")
             }

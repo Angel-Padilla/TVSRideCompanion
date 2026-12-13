@@ -410,7 +410,7 @@ fun MapNavScreen(onClose: () -> Unit) {
                                 map.controller.setCenter(GeoPoint(at.lat, at.lon))
                                 if (navigating) {
                                     val b = bearingDeg
-                                    map.setMapOrientation(if (b != null) -b.toDouble() else 0.0)
+                                    map.setMapOrientation(if (b != null) -b else 0f)
                                 }
                             }
                         }
