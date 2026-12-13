@@ -1,5 +1,6 @@
 package dev.tvsopen.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,13 @@ fun ScanScreen(
     val bond by pairing.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var expanded by remember { mutableStateOf<String?>(null) }
+
+    // Back collapses the expanded row first (observed on device: it used to
+    // close the whole scan screen, because MainActivity's handler treats
+    // Back as CLOSE_SCAN and its "a dialog takes Back first" case doesn't
+    // apply — the picker is an inline expansion, not a dialog). A second
+    // Back then closes Scan as before.
+    BackHandler(enabled = expanded != null) { expanded = null }
 
     // Default to the rider's own model rather than whatever the advertised name
     // happens to decode to.

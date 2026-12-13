@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.24 — 2026-12-13 (versionCode 43)
+
+- Scan: Back with a device row expanded (the model picker) now collapses
+  the row instead of closing the whole scan screen and stopping the scan.
+  A second Back closes Scan as before.
+
 ## v0.3.23 — 2026-12-13 (versionCode 42)
 
 - More → Alerts: declining a caller-ID permission (phone state, contacts
