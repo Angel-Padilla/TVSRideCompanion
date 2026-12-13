@@ -611,6 +611,7 @@ private fun PackagePickerDialog(
     var installed by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var input by remember { mutableStateOf("") }
+    var manualError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         val apps = withContext(Dispatchers.IO) {
@@ -720,7 +721,10 @@ private fun PackagePickerDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = {
+                            input = it
+                            manualError = null
+                        },
                         label = { Text("Filter apps / package name") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -728,11 +732,31 @@ private fun PackagePickerDialog(
                     Spacer(Modifier.size(6.dp))
                     Button(onClick = {
                         val pkg = input.trim()
-                        if (pkg.isNotEmpty()) {
-                            onAdd(pkg)
-                            input = ""
+                        // Validate against the enumerated installed list.
+                        // Manual add previously accepted any string, so a
+                        // typo (or a test value) persisted forever as a
+                        // dead entry in Added — verified on device with a
+                        // bogus package. The enumerated list already
+                        // excludes this app itself.
+                        manualError = when {
+                            pkg.isEmpty() -> "Type a package name first."
+                            loading -> "Still loading installed apps — try again in a moment."
+                            pkg in current -> "Already added."
+                            installed.any { it.packageName == pkg } -> {
+                                onAdd(pkg)
+                                input = ""
+                                null
+                            }
+                            else -> "No installed app with package name $pkg."
                         }
                     }) { Text("Add") }
+                }
+                manualError?.let { error ->
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },

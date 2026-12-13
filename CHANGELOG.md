@@ -4,6 +4,19 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.26 — 2026-12-13 (versionCode 45)
+
+- Presence auto-connect can now actually associate: the manifest was
+  missing `android.software.companion_device_setup`, so every
+  `CompanionDeviceManager.associate()` call was refused while the More
+  switch happily read On. Declared (not required) alongside the existing
+  companion permissions/service.
+- Extra-apps picker: manually added package names are now validated
+  against the installed-apps list. A typo previously persisted forever
+  as a dead entry in “Added” (verified on device with a bogus package);
+  duplicates and this app’s own package are rejected too, with an inline
+  error.
+
 ## v0.3.25 — 2026-12-13 (versionCode 44)
 
 - Boot resume fixed: starting the ride service from the boot receiver

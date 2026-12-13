@@ -94,6 +94,12 @@
          to render caller ID as bytes on the cluster. -->
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <!-- CompanionDeviceManager.associate() throws without this declaration
+         ("Must declare uses-feature android.software.companion_device_setup"),
+         which silently broke presence-based auto-connect: the More switch
+         read On while every association attempt was refused. required=false
+         keeps the app installable on devices without CDM. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <application
         android:allowBackup="false"
