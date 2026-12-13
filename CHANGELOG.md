@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.17 — 2026-12-13 (versionCode 36)
+
+- In-app navigation: fix the follow-cancel listener signatures
+  (`MapListener.onScroll(ScrollEvent)`) so the build passes and panning
+  the map reliably turns follow off.
+
 ## v0.3.16 — 2026-12-13 (versionCode 35)
 
 - In-app navigation: the destination search block collapses while
