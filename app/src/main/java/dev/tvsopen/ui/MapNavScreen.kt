@@ -246,6 +246,9 @@ fun MapNavScreen(onClose: () -> Unit) {
             Text("In-app navigation", style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = { stopNav(); onClose() }) { Text("Close") }
         }
+        // Search block collapses once navigation starts: the map and the
+        // maneuver banner get the space, and the destination stays named.
+        if (!navigating) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,
@@ -301,6 +304,9 @@ fun MapNavScreen(onClose: () -> Unit) {
                     )
                 }
             }
+        }
+        } else {
+            Text("To: $destLabel", style = MaterialTheme.typography.bodyMedium)
         }
         Text(status, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(4.dp))
