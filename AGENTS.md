@@ -517,17 +517,22 @@ All of these cost a real build cycle. Check for them before blaming the toolchai
 `master`, remote on GitHub. CI is `.github/workflows/android.yml`.
 
 - Every push and PR builds and asserts the manifest invariants.
-- **Debug builds are distributed ONLY as CI workflow artifacts** (`app-debug`
-  on every run; `gh run download <run-id> -n app-debug`). They must never
-  appear on the GitHub Releases page. A GitHub Release may be published only
-  when the owner explicitly says so for that specific version, via a manual
-  workflow dispatch from the release tag with `publish_release=true`
-  (`.github/workflows/android.yml`); never `gh release create` by hand, and
-  never publish on a tag push. All pre-existing debug releases were deleted
-  on 2026-12-13 for exactly this reason; the tags remain in git. Release
-  notes, when one is ever published, come from the `CHANGELOG.md` section
-  for that version — `tools/bump-version.sh` refuses to tag a version with
-  no such section.
+- **Past releases stay.** Every tagged version up to v0.3.27 has a GitHub
+  Release (notes + `app-debug.apk` from that tag's CI run). They were
+  briefly deleted on 2026-12-13 under a misreading of the artifact-only
+  rule and restored on 2026-12-14 at the owner's direction. **Never delete
+  an existing release.**
+- **Debug builds are distributed as CI workflow artifacts** (`app-debug`
+  on every run; `gh run download <run-id> -n app-debug`) and, for
+  published versions, also attached to the Release. **No new version is
+  released without the owner's explicit permission for that specific
+  version** — never automatically on a tag push, and never by hand with
+  `gh release create` (the 2026-12-14 restoration was itself owner-
+  directed). Publishing a new version means a manual workflow dispatch
+  from the release tag with `publish_release=true`
+  (`.github/workflows/android.yml`). Release notes, when one is ever
+  published, come from the `CHANGELOG.md` section for that version —
+  `tools/bump-version.sh` refuses to tag a version with no such section.
 - **The attached APK is `assembleDebug`, deliberately.** There is no signing key,
   so `assembleRelease` produces an unsigned, uninstallable APK. A debug build is
   signed with the runner's debug key, installs with a plain `adb install`, and —

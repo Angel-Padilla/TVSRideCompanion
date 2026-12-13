@@ -1,9 +1,11 @@
 name: Android
 
 # Build every push, PR and tag; attach the APK as a workflow artifact.
-# GitHub Releases are NOT published automatically: debug builds live only as
-# Actions artifacts. A Release is published only on an explicit manual
-# dispatch with publish_release=true (owner permission per release).
+# GitHub Releases are NOT published automatically: never release a new
+# version without explicit owner permission for that specific version.
+# Past releases (all tags up to v0.3.27) stay published — never delete one.
+# A new Release is published only on an explicit manual dispatch with
+# publish_release=true (owner permission per release).
 on:
   push:
     branches: [master]
