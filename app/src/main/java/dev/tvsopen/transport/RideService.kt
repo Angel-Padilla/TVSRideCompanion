@@ -145,16 +145,31 @@ class RideService : android.app.Service() {
         try {
             startForegroundTyped("Starting…")
         } catch (e: SecurityException) {
-            Log.e(TAG, "cannot enter foreground: ${e.message}")
-            Log.e(TAG, "BLUETOOTH_CONNECT/SCAN not granted; stopping rather than idling")
-            // Stopping is the point. If we keep running after a refused
-            // startForeground, Android kills the whole app ~10s later with
-            // ForegroundServiceDidNotStartInTimeException — a crash that blames
-            // whichever Compose handler happened to start the service, rather
-            // than the missing permission. MainActivity checks first, so
-            // reaching this means we were started some other way.
-            stopSelf()
-            return
+            // Not necessarily Bluetooth. On Android 14+ a location-typed
+            // startForeground from the background (the boot receiver) is
+            // refused without background-location eligibility even when
+            // while-in-use location is granted — observed 2026-12-13 via
+            // MY_PACKAGE_REPLACED: the typed start was refused, the old
+            // log blamed BLUETOOTH_CONNECT, stopSelf ran, and the boot
+            // resume died before connecting. Retry connectedDevice-only
+            // (the link is the point of the service); connect() re-tries
+            // the widened type via enterForeground() once foregrounded.
+            Log.w(TAG, "typed startForeground refused: ${e.message}; " +
+                "retrying connectedDevice only")
+            try {
+                startForegroundConnectedDeviceOnly("Starting…")
+            } catch (e2: SecurityException) {
+                Log.e(TAG, "cannot enter foreground: ${e2.message}; stopping rather than idling")
+                // Stopping is the point. If we keep running after a refused
+                // startForeground, Android kills the whole app ~10s later with
+                // ForegroundServiceDidNotStartInTimeException — a crash that
+                // blames whichever Compose handler happened to start the
+                // service, rather than the missing permission. MainActivity
+                // checks first, so reaching this means we were started some
+                // other way.
+                stopSelf()
+                return
+            }
         }
     }
 
@@ -185,6 +200,19 @@ class RideService : android.app.Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             }
             startForeground(NOTIF_ID, notification, type)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    /** connectedDevice-only entry: fallback when the location type is refused. */
+    private fun startForegroundConnectedDeviceOnly(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
         } else {
             startForeground(NOTIF_ID, notification)
         }

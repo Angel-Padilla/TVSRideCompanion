@@ -4,6 +4,16 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.25 — 2026-12-13 (versionCode 44)
+
+- Boot resume fixed: starting the ride service from the boot receiver
+  failed on Android 14+ because the `location` foreground-service type is
+  refused from the background without background-location eligibility —
+  the service stopped itself (blaming Bluetooth in the log) and never
+  connected. Startup now falls back to a `connectedDevice`-only
+  foreground entry and widens to the location type once the app is
+  foregrounded again.
+
 ## v0.3.24 — 2026-12-13 (versionCode 43)
 
 - Scan: Back with a device row expanded (the model picker) now collapses
