@@ -177,6 +177,21 @@ class RidePrefs private constructor(private val ctx: Context) {
         sp.edit().putBoolean(KEY_FIND_MY_ENABLED, on).apply()
     }
 
+    /**
+     * Recent in-app-navigation destinations, most recent first, encoded as
+     * `label|lat,lon` lines (max 5). Plain strings: read once per screen.
+     */
+    var recentDestinations: List<String>
+        get() = sp.getString(KEY_RECENT_DESTINATIONS, "")
+            ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+        set(value) {
+            sp.edit().putString(KEY_RECENT_DESTINATIONS, value.take(5).joinToString("\n")).apply()
+        }
+
+    fun addRecentDestination(entry: String) {
+        recentDestinations = (listOf(entry) + recentDestinations).distinct().take(5)
+    }
+
     /** Last known parked spot, recorded locally when the link drops. */
     var parkedAtMillis: Long
         get() = sp.getLong(KEY_PARKED_AT, 0L)
@@ -216,6 +231,7 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_COMPANION_ASKED = "companion_asked"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_FIND_MY_ENABLED = "find_my_enabled"
+        private const val KEY_RECENT_DESTINATIONS = "recent_destinations"
         private const val KEY_PARKED_AT = "parked_at"
         private const val KEY_PARKED_LABEL = "parked_label"
         private const val KEY_SELECTED_MODEL_PREFIX = "selected_model_"

@@ -46,10 +46,28 @@ fun searchPlace(query: String, userAgent: String): PlaceResult? {
     return PlaceResult(label, LatLon(lat, lon))
 }
 
+/** Multi-result variant of [searchPlace]. */
+fun searchPlaces(query: String, userAgent: String, limit: Int = 5): List<PlaceResult> {
+    val q = URLEncoder.encode(query.trim(), "UTF-8")
+    val url = "https://nominatim.openstreetmap.org/search?format=json&limit=$limit&q=$q"
+    val arr = JSONArray(httpGet(url, userAgent))
+    return (0 until arr.length()).mapNotNull { i ->
+        val hit = arr.optJSONObject(i) ?: return@mapNotNull null
+        val lat = hit.optString("lat").toDoubleOrNull() ?: return@mapNotNull null
+        val lon = hit.optString("lon").toDoubleOrNull() ?: return@mapNotNull null
+        val label = hit.optString("display_name", query).substringBefore(",")
+        PlaceResult(label, LatLon(lat, lon))
+    }
+}
+
 /** Driving route with steps from the public OSRM demo server. */
-fun fetchRoute(from: LatLon, to: LatLon, userAgent: String): RouteData {
+fun fetchRoute(from: LatLon, to: LatLon, userAgent: String): RouteData =
+    fetchRoutes(from, to, userAgent).first()
+
+/** All route alternatives (fastest first, as OSRM returns them). */
+fun fetchRoutes(from: LatLon, to: LatLon, userAgent: String): List<RouteData> {
     val coords = "${from.lon},${from.lat};${to.lon},${to.lat}"
     val url = "https://router.project-osrm.org/route/v1/driving/$coords" +
-        "?overview=full&geometries=geojson&steps=true"
-    return parseRouteJson(httpGet(url, userAgent))
+        "?overview=full&geometries=geojson&steps=true&alternatives=true"
+    return parseRoutesJson(httpGet(url, userAgent))
 }

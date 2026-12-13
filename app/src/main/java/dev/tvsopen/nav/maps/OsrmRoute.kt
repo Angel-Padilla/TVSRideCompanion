@@ -147,12 +147,18 @@ private fun turnByModifier(modifier: String, road: String?, endOfRoad: Boolean):
     }
 }
 
-/** Parse an OSRM route response body (geojson + steps). Throws on bad input. */
-fun parseRouteJson(body: String): RouteData {
+/** Parse an OSRM response body (geojson + steps). Throws on bad input. */
+fun parseRouteJson(body: String): RouteData = parseRoutesJson(body).first()
+
+/** Parse every route in an OSRM response (alternatives included). */
+fun parseRoutesJson(body: String): List<RouteData> {
     val root = JSONObject(body)
     val routes = root.optJSONArray("routes") ?: throw IllegalArgumentException("no routes in response")
     if (routes.length() == 0) throw IllegalArgumentException("no routes in response")
-    val route = routes.getJSONObject(0)
+    return (0 until routes.length()).map { parseRouteObject(routes.getJSONObject(it)) }
+}
+
+private fun parseRouteObject(route: JSONObject): RouteData {
 
     val geometry = route.getJSONObject("geometry")
     val coordArr = geometry.getJSONArray("coordinates")
@@ -206,7 +212,27 @@ data class NavProgress(
     val etaMinutes: Int,
     val pictogram: Int,
     val remainingMeters: Double,
+    /** Perpendicular distance from the route geometry, metres (0 when on-route). */
+    val offRouteM: Double = 0.0,
 )
+
+/** Minimum distance from [at] to any route segment. */
+fun offRouteM(route: RouteData, at: LatLon): Double {
+    if (route.points.size < 2) return 0.0
+    var best = Double.MAX_VALUE
+    for (i in 0 until route.points.size - 1) {
+        val proj = route.projectOnSegment(at, route.points[i], route.points[i + 1])
+        val d = distanceM(at, proj.point)
+        if (d < best) best = d
+    }
+    return best
+}
+
+/** Progress at a geographic position (along-route + off-route distance). */
+fun progressAt(route: RouteData, at: LatLon): NavProgress {
+    val along = route.alongM(at)
+    return progressAt(route, along).copy(offRouteM = offRouteM(route, at))
+}
 
 /**
  * The instruction to show at [alongM]: the NEXT maneuver (what the rider

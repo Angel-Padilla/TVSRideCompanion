@@ -75,6 +75,18 @@ class InAppNavTest {
     }
 
     @Test
+    fun `off-route distance and progress-at-location agree`() {
+        val r = straightRoute()
+        // On-route midpoint of leg 1: off-route ~0, next maneuver is the turn.
+        val onRoute = progressAt(r, LatLon(0.0, 0.005))
+        assertTrue("off=${onRoute.offRouteM}", onRoute.offRouteM < 5)
+        assertEquals(3, onRoute.pictogram)
+        // ~500 m north of leg 1: clearly off-route (reroute territory).
+        val off = progressAt(r, LatLon(0.0045, 0.005))
+        assertTrue("off=${off.offRouteM}", off.offRouteM > 400)
+    }
+
+    @Test
     fun `osrm json parses geometry steps and totals`() {
         val json = """
         {"code":"Ok","routes":[{
@@ -95,5 +107,21 @@ class InAppNavTest {
         assertEquals(3, route.steps[1].pictogram)
         assertEquals("Second St", route.steps[1].name)
         assertTrue(route.cumulativeM[1] > 1000)
+    }
+
+    @Test
+    fun `osrm alternatives parse to multiple routes`() {
+        val oneRoute = """
+        {"distance":1000.0,"duration":300.0,
+         "geometry":{"type":"LineString","coordinates":[[75.0,11.0],[75.01,11.0]]},
+         "legs":[{"distance":1000.0,"duration":300.0,"steps":[
+           {"distance":1000.0,"name":"First St","maneuver":{"type":"depart","modifier":"straight"}},
+           {"distance":0.0,"name":"First St","maneuver":{"type":"arrive","modifier":""}}
+         ]}]}
+        """.trimIndent()
+        val body = """{"code":"Ok","routes":[$oneRoute,$oneRoute]}"""
+        val routes = parseRoutesJson(body)
+        assertEquals(2, routes.size)
+        assertEquals(1000.0, parseRouteJson(body).totalDistanceM, 1.0)
     }
 }
