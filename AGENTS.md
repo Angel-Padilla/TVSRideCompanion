@@ -517,11 +517,14 @@ All of these cost a real build cycle. Check for them before blaming the toolchai
 `master`, remote on GitHub. CI is `.github/workflows/android.yml`.
 
 - Every push and PR builds and asserts the manifest invariants.
-- **The v0.3.14 release stays.** All other versions are distributed only
-  as CI workflow artifacts (`app-debug` per tag run), with no GitHub
-  Release — owner decision, 2026-12-14 (a brief mass-restoration of the
-  pre-2026-12-13 releases was halted and rolled back the same day; do
-  not redo it). **Never delete the v0.3.14 release.**
+- **Published releases stay.** v0.3.14 and v4.0.0 (2026-12-14, published
+  via the gated dispatch below at the owner's explicit request) are on
+  the Releases page with `app-debug.apk` attached. All other versions
+  are distributed only as CI workflow artifacts (`app-debug` per tag
+  run), with no GitHub Release — owner decision, 2026-12-14 (a brief
+  mass-restoration of the pre-2026-12-13 releases was halted and rolled
+  back the same day; do not redo it). **Never delete a published
+  release.**
 - **Debug builds are distributed as CI workflow artifacts** (`app-debug`
   on every run; `gh run download <run-id> -n app-debug`) and, for
   published versions, also attached to the Release. **No new version is
