@@ -4,6 +4,14 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.16 — 2026-12-13 (versionCode 35)
+
+- In-app navigation: the destination search block collapses while
+  navigating (map gets the space), and the follow camera no longer fights
+  the rider — it only drives while navigating, panning the map turns
+  follow off, and the recenter button brings it back. The map can finally
+  be explored freely.
+
 ## v0.3.15 — 2026-12-13 (versionCode 34)
 
 - In-app navigation: pinch-to-zoom now works (osmdroid's multitouch

@@ -192,6 +192,17 @@ fun MapNavScreen(onClose: () -> Unit) {
         onDispose { runCatching { lm?.removeUpdates(listener) } }
     }
 
+    // Center on GPS once when the first fix arrives; after that, only the
+    // recenter button (or follow-while-navigating) moves the camera.
+    var centeredInitially by remember { mutableStateOf(false) }
+    LaunchedEffect(myLoc) {
+        val at = myLoc
+        if (at != null && !centeredInitially) {
+            mapViewRef?.controller?.setCenter(GeoPoint(at.lat, at.lon))
+            centeredInitially = true
+        }
+    }
+
     // Engine tick: publish the current instruction into Session HUD, which
     // NavigationBridge mirrors to the cluster exactly like a provider post.
     // Also speaks thresholds and reroutes when well off the route.
@@ -399,6 +410,18 @@ fun MapNavScreen(onClose: () -> Unit) {
                             // setMultiTouchControls(true) creates the
                             // MultiTouchController that handles it.
                             setMultiTouchControls(true)
+                            // Panning stops follow mode (like Google Maps):
+                            // without this the camera yanked the user back
+                            // to their position on every GPS tick, making
+                            // the map impossible to explore. Zoom does not
+                            // cancel follow.
+                            addMapListener(object : org.osmdroid.events.MapListener {
+                                override fun onScroll(): Boolean {
+                                    follow = false
+                                    return false
+                                }
+                                override fun onZoom(zoomLevel: Int): Boolean = false
+                            })
                             setTileSource(TileSourceFactory.MAPNIK)
                             controller.setZoom(15.0)
                             controller.setCenter(GeoPoint(11.25, 75.78))
@@ -431,12 +454,13 @@ fun MapNavScreen(onClose: () -> Unit) {
                                 position = GeoPoint(at.lat, at.lon)
                                 title = "You"
                             })
-                            if (follow) {
+                            // Follow only drives the camera while navigating;
+                            // before that the rider explores freely (the
+                            // recenter button jumps back to GPS position).
+                            if (follow && navigating) {
                                 map.controller.setCenter(GeoPoint(at.lat, at.lon))
-                                if (navigating) {
-                                    val b = bearingDeg
-                                    map.setMapOrientation(if (b != null) -b else 0f)
-                                }
+                                val b = bearingDeg
+                                map.setMapOrientation(if (b != null) -b else 0f)
                             }
                         }
                         map.invalidate()
