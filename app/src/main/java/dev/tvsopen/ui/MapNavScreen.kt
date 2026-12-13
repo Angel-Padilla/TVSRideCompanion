@@ -137,7 +137,9 @@ fun MapNavScreen(onClose: () -> Unit) {
 
     // Last programmatic camera centre, used to tell our own setCenter calls
     // apart from user pans in the MapListener (both fire onScroll).
-    val lastProgrammaticRef = remember { LongArray(1) }
+    // Initialised to now so the factory's first setCenter (which also
+    // fires onScroll) is treated as programmatic, not a user pan.
+    val lastProgrammaticRef = remember { longArrayOf(System.currentTimeMillis()) }
     fun centerProgrammatic(map: MapView, at: LatLon) {
         lastProgrammaticRef[0] = System.currentTimeMillis()
         map.controller.setCenter(GeoPoint(at.lat, at.lon))

@@ -4,6 +4,13 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.19 — 2026-12-13 (versionCode 38)
+
+- In-app navigation: rotating the device no longer loses the navigation
+  session (the activity now handles orientation config changes instead of
+  recreating), and follow mode no longer cancels itself on the map's
+  initial centering.
+
 ## v0.3.18 — 2026-12-13 (versionCode 37)
 
 - In-app navigation: follow mode no longer cancels itself — programmatic
