@@ -415,12 +415,11 @@ fun MapNavScreen(onClose: () -> Unit) {
                             // to their position on every GPS tick, making
                             // the map impossible to explore. Zoom does not
                             // cancel follow.
-                            addMapListener(object : org.osmdroid.events.MapListener {
-                                override fun onScroll(): Boolean {
+                            addMapListener(object : org.osmdroid.events.MapAdapter() {
+                                override fun onScroll(event: org.osmdroid.events.ScrollEvent): Boolean {
                                     follow = false
                                     return false
                                 }
-                                override fun onZoom(zoomLevel: Int): Boolean = false
                             })
                             setTileSource(TileSourceFactory.MAPNIK)
                             controller.setZoom(15.0)
