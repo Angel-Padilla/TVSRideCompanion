@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
@@ -142,7 +143,7 @@ class RideService : android.app.Service() {
         // RemoteServiceException and cannot be caught here — that is why
         // `buildNotification` creates the channel itself.
         try {
-            startForeground(NOTIF_ID, buildNotification("Starting…"))
+            startForegroundTyped("Starting…")
         } catch (e: SecurityException) {
             Log.e(TAG, "cannot enter foreground: ${e.message}")
             Log.e(TAG, "BLUETOOTH_CONNECT/SCAN not granted; stopping rather than idling")
@@ -157,9 +158,41 @@ class RideService : android.app.Service() {
         }
     }
 
+    /**
+     * Enter foreground with the `location` type included only when a
+     * location permission is actually granted.
+     *
+     * The in-app navigation engine consumes GPS updates with the screen
+     * off; on Android 14+ a `connectedDevice`-only foreground service gets
+     * no background location delivery, so the HUD froze at its last
+     * instruction while the rider kept moving. Declaring the type
+     * unconditionally would crash `startForeground` for riders who denied
+     * location, hence the runtime check (the manifest declares both types;
+     * the call passes a subset).
+     */
+    private fun startForegroundTyped(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val locGranted =
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+            val type = if (locGranted) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+            startForeground(NOTIF_ID, notification, type)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
     /** Called once the activity has the runtime BLE permissions. */
     private fun enterForeground() {
-        runCatching { startForeground(NOTIF_ID, buildNotification("Connecting…")) }
+        runCatching { startForegroundTyped("Connecting…") }
             .onFailure { Log.w(TAG, "foreground still refused: ${it.message}") }
     }
 

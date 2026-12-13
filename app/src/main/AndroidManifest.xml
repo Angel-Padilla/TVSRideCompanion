@@ -116,7 +116,7 @@
         <service
             android:name=".transport.RideService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|location" />
 
         <!-- Re-attach after reboot. Gated on the user having left the app in a
              riding state; see BootReceiver. -->

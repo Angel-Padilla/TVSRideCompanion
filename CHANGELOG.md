@@ -4,6 +4,14 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v0.3.11 — 2026-12-13 (versionCode 30)
+
+- In-app navigation now keeps updating with the screen off: the ride
+  service enters foreground with the `location` type (only when a location
+  permission is granted), so GPS delivery continues in the background
+  instead of freezing the HUD at its last instruction. Verified on a
+  tablet against the cluster simulator with a mock-GPS ride, screen off.
+
 ## v0.3.10 — 2026-12-13 (versionCode 29)
 
 - In-app navigation (keyless): new **In-app navigation (OSM)** screen with an
