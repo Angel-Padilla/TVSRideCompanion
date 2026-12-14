@@ -21,7 +21,7 @@ package dev.tvsopen.protocol
  * packet; [label] is the official app's own string resource name, which keeps
  * the two in sync when the cluster or the app changes.
  */
-data class Pictogram(
+internal data class Pictogram(
     val id: Int,
     val label: String,
     /** Roundabout exit bearings are angles; others are null. */
@@ -30,7 +30,7 @@ data class Pictogram(
 
 object Pictograms {
 
-    val ALL: List<Pictogram> = listOf(
+    internal val ALL: List<Pictogram> = listOf(
         // --- basic turns ---
         Pictogram(0, "turn_left"),
         Pictogram(1, "sharp_left_turn"),
@@ -98,7 +98,7 @@ object Pictograms {
      * in *both* vehicle-type branches — evidence it is a U-turn that was later
      * given its own id.
      */
-    val U_TURN_LEGACY = Pictogram(41, "make_a_u_turn")
+    internal val U_TURN_LEGACY = Pictogram(41, "make_a_u_turn")
 
     /**
      * Id to send when the maneuver is genuinely unknown.
@@ -109,12 +109,12 @@ object Pictograms {
      */
     const val STRAIGHT = 7
 
-    fun forId(id: Int): Pictogram? = byId[id] ?: if (id == U_TURN_LEGACY.id) U_TURN_LEGACY else null
+    internal fun forId(id: Int): Pictogram? = byId[id] ?: if (id == U_TURN_LEGACY.id) U_TURN_LEGACY else null
 
     fun label(id: Int): String = forId(id)?.label ?: "continue_straight"
 
     /** Known ids, for the calibration UI to enumerate. */
-    val ids: List<Int> = (ALL.map { it.id } + U_TURN_LEGACY.id).distinct().sorted()
+    internal val ids: List<Int> = (ALL.map { it.id } + U_TURN_LEGACY.id).distinct().sorted()
 }
 
 /**

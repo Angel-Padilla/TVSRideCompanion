@@ -32,7 +32,7 @@ import javax.crypto.spec.SecretKeySpec
  * the same key with one byte changed. Neither variant is privileged; the
  * cluster accepts what it accepts.
  */
-object HandshakeKey {
+internal object HandshakeKey {
     val OFFICIAL: ByteArray = byteArrayOf(
         0x7A, 0xA3.toByte(), 0x20, 0x4D, 0x16, 0x1D, 0xB5.toByte(), 0x25,
         0xF4.toByte(), 0xEB.toByte(), 0x20, 0x4F, 0xBC.toByte(), 0xD7.toByte(), 0x3D, 0xD4.toByte(),
@@ -54,10 +54,10 @@ object HandshakeKey {
         }
 }
 
-object Challenge {
+internal object Challenge {
 
-    const val START_9A = 0x9A
-    const val START_9B = 0x9B
+    const val START_9A = StartId.A9
+    const val START_9B = StartId.B9
     const val F1_RESPONSE = 0xF1
     const val F2_CHALLENGE = 0xF2
 
@@ -68,7 +68,7 @@ object Challenge {
     const val SEND_RESPONSE = 0x50
 
     /** `KeylessEntryUtils.POSTFIX == -1`, i.e. the `0xFF` terminator. */
-    const val POSTFIX: Byte = 0xFF.toByte()
+    const val POSTFIX: Byte = Wire.END.toByte()
 
     /**
      * Recognise an inbound challenge.
@@ -88,7 +88,8 @@ object Challenge {
      * Build the unlock response.
      *
      * Layout, from `BlePacketsProvider.byteArrayForUnLock`:
-     * `0x9A 0xF1` + payload + challenge + <padding to 20> + `0xFF`.
+     * `0x9A 0xF1` + the 16 challenge bytes AES-CTR encrypted (bytes 2..17) +
+     * one zero byte + `0xFF`.
      *
      * [iv] is the 16-byte challenge payload from the inbound frame.
      *
@@ -109,11 +110,11 @@ object Challenge {
         }.getOrNull() ?: return null
         val encrypted = runCatching { cipher.doFinal(iv16) }.getOrNull() ?: return null
 
-        val out = ByteArray(20)
+        val out = ByteArray(Wire.FRAME_SIZE)
         out[0] = START_9A.toByte()
         out[1] = F1_RESPONSE.toByte()
         encrypted.copyInto(out, destinationOffset = 2)
-        out[19] = POSTFIX
+        out[Wire.END_INDEX] = POSTFIX
         return out
     }
 

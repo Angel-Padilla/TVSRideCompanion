@@ -43,12 +43,7 @@ package dev.tvsopen.protocol
 import java.util.Calendar
 
 /** The `0x5B 0x4A` keepalive, laid out as the official app builds it. */
-object Keepalive {
-
-    const val SIZE = 20
-    private const val START = 0x5B
-    private const val DATA_ID_MOBILE_DATA = 0x4A
-    private const val END = 0xFF
+internal object Keepalive {
 
     /**
      * Pack signal and battery into one byte, the way `hex2decimal` does.
@@ -112,9 +107,9 @@ object Keepalive {
         /** Injectable for tests; defaults to the device's current time. */
         calendar: Calendar = Calendar.getInstance(),
     ): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
-        b[1] = DATA_ID_MOBILE_DATA.toByte()
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.MOBILE_DATA.toByte()
 
         b[2] = packSignalBattery(state.signalBars, state.batteryBars)
         b[3] = overspeedLimitKph.coerceIn(0, 255).toByte()
@@ -144,7 +139,7 @@ object Keepalive {
         // so the find-my feature sent ordinary keepalives and did nothing.
         b[17] = if (state.findMyScooter) 1 else 0
         // [18] stays zero. Notably NOT a checksum — see the file comment.
-        b[19] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 }

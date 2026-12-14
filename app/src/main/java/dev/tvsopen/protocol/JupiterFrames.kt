@@ -30,7 +30,7 @@ package dev.tvsopen.protocol
  *
  * All multi-byte fields are big-endian, matching [FieldSpec].
  */
-object JupiterFrames {
+internal object JupiterFrames {
 
     /** 0x10 primary telemetry. */
     val PRIMARY = FrameLayout(
@@ -161,14 +161,6 @@ class JupiterDriver(
         findMyScooter = true,
         navigationHud = true,
         textMessages = true,
-        callerId = true,
-        mediaTitle = true,
-        buttonGestures = true,
-        timeSync = true,
-        wifiPassword = false,
-        calibration = true,
-        brightness = true,
-        mediaMeta = true,
         musicKeys = true,
         callButtons = true,
         keepalive = true,
@@ -204,16 +196,11 @@ class JupiterDriver(
     override fun acceptsStartId(startId: Int): Boolean =
         startId == StartId.A5 || startId == StartId.B9 || startId == StartId.B5
 
-    override fun decode(raw: ByteArray): DecodedFrame? {
-        if (raw.size < 2) return null
-        val dataId = raw[1].toInt() and 0xFF
-        val layout = if (acceptsStartId(raw[0].toInt() and 0xFF)) {
-            JupiterFrames.forDataId(dataId)
-        } else {
-            null
-        }
-        return layout?.decode(raw) ?: GenericDriver(model).decode(raw)
-    }
+    /** Framing-only fallback for frames with no Jupiter layout. */
+    private val framingOnly = GenericDriver(model)
+
+    override fun decode(raw: ByteArray): DecodedFrame? =
+        decodeByLayout(raw, framingOnly, JupiterFrames::forDataId)
 
     /**
      * 0x4A presence packet. The Jupiter sender's extra fields are supplied
@@ -235,7 +222,7 @@ class JupiterDriver(
         // official builder). The Jupiter spec says every outbound frame does,
         // so the checksum is applied here rather than in [Keepalive], where it
         // would silently change Ntorq behaviour.
-        ping[18] = ((255 - (ping.take(18).sumOf { it.toInt() and 0xFF } % 256)) and 0xFF).toByte()
+        Checksum.apply(ping)
         return ping
     }
 
@@ -254,10 +241,7 @@ class JupiterDriver(
     override fun buildNavTextSecondary(nav: NavStep): ByteArray? = null
 
     override fun buildTextRow(row: Int, text: String): ByteArray? =
-        PacketBuilder.textRow(
-            if (row <= 0) OutboundId.TEXT_ROW1 else OutboundId.TEXT_ROW2,
-            text,
-        )
+        PacketBuilder.textRowAt(row, text)
 
     /** The three-packet caller sequence, not the single combined row. */
     override fun buildCallerInfo(number: String, name: String?, state: Int): ByteArray? = null

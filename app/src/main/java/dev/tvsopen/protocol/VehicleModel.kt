@@ -13,8 +13,6 @@ package dev.tvsopen.protocol
 enum class VehicleModel(
     val id: String,
     val displayName: String,
-    /** Cluster size class, used to pick sensible default layouts. */
-    val display: Display = Display.STANDARD,
 ) {
     /**
      * The owner's own vehicle, corrected 2026-10-13.
@@ -26,13 +24,9 @@ enum class VehicleModel(
      * describes, and the byte offsets were already corroborated against this
      * cluster from a photograph of its display (`docs/NAVIGATION.md`). So this
      * is a naming fix, not a new frame table.
-     *
-     * [display] is [Display.STANDARD] because the 125 carries a smaller TFT than
-     * the 150. Nothing reads [display] yet, so treat that as provisional — it is
-     * a label for the layout defaults that will consume it.
      */
     NTORQ_125_RACE("ntorq125race", "Ntorq 125 Race"),
-    NTORQ("ntorq", "Ntorq 150 (SX)", Display.LARGE_TFT),
+    NTORQ("ntorq", "Ntorq 150 (SX)"),
     JUPITER_110("jupiter110", "Jupiter 110"),
     JUPITER_125("jupiter125", "Jupiter 125"),
     APACHE_160("apache160", "Apache RTR 160"),
@@ -49,8 +43,6 @@ enum class VehicleModel(
     U399("u399", "U399"),
     IQUBE("iqube", "iQube"),
     UNKNOWN("unknown", "Unknown SmartXonnect vehicle");
-
-    enum class Display { STANDARD, LARGE_TFT }
 
     /**
      * Models the official app binds to `NtorqBLEConnectionConfig`.
@@ -94,26 +86,16 @@ enum class VehicleModel(
 /**
  * Capabilities a given model/driver combination actually implements.
  *
- * Deliberately explicit rather than assumed: the Jupiter reference document
- * documents navigation and text messages for the Jupiter, but that is not
- * evidence the Ntorq accepts them. Until it is verified against hardware, the
- * Ntorq driver reports these false and the UI hides the feature instead of
- * sending packets the cluster may reject.
+ * Deliberately explicit rather than assumed: each driver states its own flags
+ * and the defaults here are conservative. The Ntorq and Jupiter drivers both
+ * report navigation and text messages true; the generic driver reports them
+ * false, and the UI hides a feature whose flag is false instead of sending
+ * packets the cluster may reject.
  */
 data class Capabilities(
     val findMyScooter: Boolean = true,
     val navigationHud: Boolean = false,
     val textMessages: Boolean = false,
-    val callerId: Boolean = false,
-    val mediaTitle: Boolean = false,
-    val buttonGestures: Boolean = false,
-    val timeSync: Boolean = true,
-    val wifiPassword: Boolean = false,
-    val calibration: Boolean = false,
-    /** Cluster accepts the `0x5A 0xF1` brightness frame. */
-    val brightness: Boolean = false,
-    /** Cluster accepts music metadata frames (0x61/0x62/0x65). */
-    val mediaMeta: Boolean = false,
     /** Cluster sends media-key commands on 0x6B, replayed via AudioManager. */
     val musicKeys: Boolean = false,
     /** Cluster sends the call switch on 0x10 byte 12 (accept / reject). */
@@ -138,7 +120,15 @@ data class DecodedFrame(
     val values: Map<Int, Long>,
     val raw: ByteArray,
 ) {
-    fun field(name: Field): Long? = values.entries.firstOrNull { fields[it.key] == name }?.value
+    // Built once per frame: Session reads about twenty fields from each one.
+    // A field declared at two offsets keeps the first, as the scan it replaced did.
+    private val byField: Map<Field, Long> = HashMap<Field, Long>().also { map ->
+        for ((offset, value) in values) {
+            fields[offset]?.let { map.putIfAbsent(it, value) }
+        }
+    }
+
+    fun field(name: Field): Long? = byField[name]
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is DecodedFrame && startId == other.startId &&
@@ -148,6 +138,6 @@ data class DecodedFrame(
         (((startId * 31 + dataId) * 31 + fields.hashCode()) * 31 + values.hashCode())
 
     companion object {
-        val IGNITION_OFF = DecodedFrame(0, 0, emptyMap(), emptyMap(), ByteArray(0))
+        internal val IGNITION_OFF = DecodedFrame(0, 0, emptyMap(), emptyMap(), ByteArray(0))
     }
 }

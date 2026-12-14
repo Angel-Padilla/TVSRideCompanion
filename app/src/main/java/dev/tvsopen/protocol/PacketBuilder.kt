@@ -11,8 +11,9 @@
 package dev.tvsopen.protocol
 
 /**
- * Outbound data IDs. These are a different namespace from [DataId] (which is
- * mostly inbound); the official app keeps them in `BluetoothConstants`.
+ * Outbound data IDs. These are a different namespace from the inbound ids in
+ * the frame tables ([NtorqFrames], [JupiterFrames]); the official app keeps
+ * them in `BluetoothConstants`.
  */
 object OutboundId {
     /** "Mobile data" keepalive / find-my-scooter. */
@@ -35,41 +36,26 @@ object OutboundId {
     const val TEXT_ROW2 = 0x63
     /** Rider name shown by the cluster greeting. Official `DATA_ID_52`. */
     const val RIDER_NAME = 0x52
-    const val ARTIST_NAME = 0x63
-    const val ARTIST_NAME_NEW = 0x65
-    const val ALBUM_NAME = 0x61
-    /** Climate. */
-    const val CLIMATE = 0x5D
-    /** Challenge response. */
-    const val CHALLENGE_RESPONSE = 0xF1
-    const val CHALLENGE = 0xF2
+    /** Same id as [TEXT_ROW2]. */
+    const val ARTIST_NAME = TEXT_ROW2
+    /** Jupiter pictogram-by-name. Same id as [NAVIGATION_TEXT_ALT]; see `ClusterFrames.pictogram`. */
+    const val PICTOGRAM = NAVIGATION_TEXT_ALT
+    /** First-connection user id. */
+    const val USER_ID = 0x22
+    /** Music play/pause state. */
+    const val PLAY_PAUSE_STATE = 0x60
+    /** Calibration write. */
+    const val CALIBRATION = 0x73
+    /** Vehicle control (brightness). Sent under a `0x5A` lead, unlike the ids above. */
+    const val VEHICLE_CONTROL = 0xF1
 }
 
-/** Music/call command bytes for cluster -> phone commands. */
+/** Call-state values passed to the caller-info builders. */
 object Command {
-    // Dex-verified against com.tvs.bluetooth.core.utils.BluetoothUtil
-    // .getMusicCommandType in TVS Connect 8.14.1 (REA ev_0b6f9092…):
-    // 0 play, 1 pause, 2 toggle, 3 next, 4 previous, 5 vol+, 6 vol-.
-    // The old values here were the outbound phone -> cluster map and are
-    // never referenced; corrected so a future caller cannot invert controls.
-    const val PLAY = 0
-    const val PAUSE = 1
-    const val TOGGLE = 2
-    const val NEXT = 3
-    const val PREV = 4
-    const val VOL_UP = 5
-    const val VOL_DOWN = 6
-
-    const val CALL_NEUTRAL = 0
     const val CALL_RINGING = 0
     const val CALL_ACCEPTED = 1
-    const val CALL_REJECTED = 2
-    const val CALL_DISCONNECTED = 2
     const val CALL_ENDED = 5
     const val CALL_IDLE = -1
-
-    const val VALID_PACKET = 0
-    const val INVALID_PACKET = 1
 }
 
 /**
@@ -83,9 +69,6 @@ object Command {
  * `BlePacketsProvider`.
  */
 object PacketBuilder {
-
-    /** Total frame size for the mobile-data packet. */
-    const val MOBILE_DATA_SIZE = 20
 
     /**
      * Keepalive — **legacy layout without a clock**, transcribed from
@@ -117,8 +100,8 @@ object PacketBuilder {
      * **There is no checksum byte.** The official builder never writes one.
      * The ACK variant differs only by setting [12] = 0x01.
      */
-    fun mobileDataLegacyNoClock(state: DashState, ack: Boolean = false): ByteArray {
-        val b = ByteArray(MOBILE_DATA_SIZE)
+    internal fun mobileDataLegacyNoClock(state: DashState, ack: Boolean = false): ByteArray {
+        val b = ByteArray(Wire.FRAME_SIZE)
         b[0] = StartId.B5.toByte()
         b[1] = OutboundId.MOBILE_DATA.toByte()
         b[2] = state.signalBars.coerceIn(0, 5).toByte()
@@ -130,7 +113,7 @@ object PacketBuilder {
         b[8] = 0; b[9] = 0; b[10] = 0
         b[11] = state.networkCode.toByte()
         if (ack) b[12] = 0x01
-        b[19] = 0xFF.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 
@@ -161,17 +144,16 @@ object PacketBuilder {
      * still unverified on the cluster itself, so it is the first thing a live
      * navigation capture should confirm.
      *
-     * **No checksum.** The control frame does not carry one — only the
-     * outbound mobile-data packet does.
+     * **No checksum.** The control frame does not carry one.
      *
      * Distance and remaining-distance saturate rather than wrap: >= 65535 m
      * writes 0xFFFF, and remaining-distance <= 0 reuses distance-to-turn.
      */
-    fun navigationControl(
+    internal fun navigationControl(
         nav: NavStep,
         dataId: Int = OutboundId.NAVIGATION_CONTROL,
     ): ByteArray {
-        val b = ByteArray(MOBILE_DATA_SIZE)
+        val b = ByteArray(Wire.FRAME_SIZE)
         b[0] = StartId.A5.toByte()
         b[1] = dataId.toByte()
 
@@ -199,61 +181,64 @@ object PacketBuilder {
         b[10] = nav.rows.coerceIn(1, 2).toByte()
         b[11] = if (nav.active) 1 else 0
         // [12..18] remain zero
-        b[19] = 0xFF.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
+
+    // Characters kept as-is besides ASCII letters and digits. Everything else
+    // (appositive dash, slash, comma, full stop and the rest) folds to a
+    // space: all render as a gap, and a gap reads correctly where an 'X' read
+    // as corruption.
+    //
+    // '-' and '+' are deliberately **kept**, not folded. '-' separates the
+    // two halves of "NH-44" and folding it gives "NH 44", which is a
+    // different road name; and dropping '+' from "+919876543210" silently
+    // turns an international number into a local one, which is exactly
+    // wrong for caller ID. Both are ASCII printable and very likely
+    // renderable, though that is **unverified on the cluster** — worth
+    // confirming on the next live session.
+    //
+    // '<', '>' and '^' are kept for the same reason: they are the nav
+    // arrow prefixes ("<-", "->", ">>", "^") that NavShortCodes puts in
+    // front of every maneuver line. ASCII printable like '-' and '+', but
+    // likewise unverified until seen rendering on hardware.
+    private const val KEPT_PUNCTUATION = "+-<>^"
+
+    // Run of anything that folds to a space.
+    private val SPACE_RUN = Regex(" +")
+
+    // NFD + strip combining marks so accented Latin letters fold to ASCII
+    // letters on the cluster rather than becoming spaces.
+    private val COMBINING_MARKS = Regex("\\p{Mn}+")
 
     /**
      * Sanitise text for the cluster display.
      *
-     * Transcribed from `BluetoothUtil.createMobileToClusterArray` in the
-     * official APK, which is stricter than it first appears:
+     * Derived from `BluetoothUtil.createMobileToClusterArray` in the official
+     * APK, but not a literal transcription of it:
      *
-     * 1. Emoji and symbol codepoints collapse to a single `@` — the regex covers
-     *    `\p{So}`, `\p{Cn}`, U+1F300-1F6FF, U+1F900-1F9FF, U+1FA70-1FAFF,
-     *    U+2600-26FF and ZWJ. Collapsing matters because an emoji is two UTF-16
-     *    chars and the row is only seventeen wide.
-     * 2. Any remaining character outside `[A-Za-z0-9 ]` becomes `X`.
-     * 3. Text is truncated to the row width.
-     * 4. Trimmed, then UTF-8 encoded.
+     * 1. The text is NFD-normalised and combining marks are stripped, so
+     *    accented Latin letters fold to their base letter.
+     * 2. Each emoji or symbol code point becomes one `X` — one per code point,
+     *    not one per run. The class covers `\p{So}`, `\p{Cn}`, U+1F300-1F6FF,
+     *    U+1F900-1F9FF, U+1FA70-1FAFF, U+2600-26FF and ZWJ.
+     * 3. ASCII letters, digits and [KEPT_PUNCTUATION] are kept. Every other
+     *    character becomes a space, and a run of them becomes a single space.
+     * 4. The result is cut to [maxBytes] characters, trimmed, then UTF-8
+     *    encoded.
      *
      * The cluster cannot render Indic or emoji glyphs. Indian street names are
-     * routinely mixed-script, so step 2 is what keeps "NH-44 தென்" from turning
+     * routinely mixed-script, so step 3 is what keeps "NH-44 தென்" from turning
      * into mojibake on the dash.
      */
-    // Punctuation to fold to a space: appositive dash, slash, comma, full stop
-        // and the rest. All render as a gap, and a gap reads correctly where an
-        // 'X' read as corruption.
-        //
-        // '-' and '+' are deliberately **kept**, not folded. '-' separates the
-        // two halves of "NH-44" and folding it gives "NH 44", which is a
-        // different road name; and dropping '+' from "+919876543210" silently
-        // turns an international number into a local one, which is exactly
-        // wrong for caller ID. Both are ASCII printable and very likely
-        // renderable, though that is **unverified on the cluster** — worth
-        // confirming on the next live session.
-        //
-        // '<', '>' and '^' are kept for the same reason: they are the nav
-        // arrow prefixes ("<-", "->", ">>", "^") that NavShortCodes puts in
-        // front of every maneuver line. ASCII printable like '-' and '+', but
-        // likewise unverified until seen rendering on hardware.
-        private const val KEPT_PUNCTUATION = "+-<>^"
-
-        // Run of anything that folds to a space.
-        private val SPACE_RUN = Regex(" +")
-        // NFD + strip combining marks so accented Latin letters fold to ASCII
-        // letters on the cluster rather than becoming spaces.
-        private val COMBINING_MARKS = Regex("\\p{Mn}+")
-
-        fun sanitize(text: String, maxBytes: Int = 17): ByteArray {
-            val decomposed = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
-            val asciiFolded = COMBINING_MARKS.replace(decomposed, "")
-        // Collapse each emoji/symbol run to a single 'X'.
+    internal fun sanitize(text: String, maxBytes: Int = 17): ByteArray {
+        val decomposed = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        val asciiFolded = COMBINING_MARKS.replace(decomposed, "")
+        // Replace each emoji/symbol code point with one 'X'.
         //
         // Upstream writes this in two steps — emoji runs become '@', and then
         // every character outside `[A-Za-z0-9 ]` becomes 'X', which includes the
-        // '@' just inserted — so the observable wire result is 'X' regardless.
-        // Doing it in one step is net-identical and cheaper; what matters is
+        // '@' just inserted. Here the 'X' is written directly; what matters is
         // that an emoji never reaches the cluster and never silently closes the
         // gap between two words. (A run of upstream's intermediate '@' through
         // our filter would fold to a space instead, which is how a prior
@@ -338,28 +323,17 @@ object PacketBuilder {
     )
 
     /**
-     * Navigation text row.
+     * One navigation text line.
      *
-     * `0x5B 0x4F` (`DATA_ID_NAVIGATIONDATA1 == 79`), 17 bytes of UTF-8 text
-     * zero-padded to fill, `0xFF` terminator. **No checksum.**
+     * `0x5B 0x4F` (`DATA_ID_NAVIGATIONDATA1 == 79`) by default, `0x5B 0x50`
+     * for the second line via [dataId]: 17 bytes of text zero-padded to fill,
+     * `0xFF` terminator. **No checksum.**
      *
      * Text is passed through [sanitize]; the cluster rejects non-ASCII glyphs.
+     * The frame shape is exactly [textRow] at its default width.
      */
-    /**
-     * One navigation text line. `0x5B 0x4F` by default, `0x5B 0x50` for the
-     * second line via [dataId].
-     */
-    fun navigationText(text: String, dataId: Int = OutboundId.NAVIGATION_TEXT): ByteArray {
-        val b = ByteArray(MOBILE_DATA_SIZE)
-        b[0] = StartId.B5.toByte()
-        b[1] = dataId.toByte()
-        val bytes = sanitize(text)
-        // 20 - 3: two header bytes and the 0xFF terminator.
-        val n = minOf(bytes.size, b.size - 3)
-        if (n > 0) bytes.copyInto(b, destinationOffset = 2, endIndex = n)
-        b[19] = 0xFF.toByte()
-        return b
-    }
+    internal fun navigationText(text: String, dataId: Int = OutboundId.NAVIGATION_TEXT): ByteArray =
+        textRow(dataId, text)
 
     /**
      * A row of plain text for caller ID / notifications.
@@ -368,7 +342,7 @@ object PacketBuilder {
      * `createMobileToClusterArray`. Same 17-byte sanitised payload.
      */
     fun textRow(dataId: Int, text: String, maxChars: Int = 17): ByteArray {
-        val b = ByteArray(MOBILE_DATA_SIZE)
+        val b = ByteArray(Wire.FRAME_SIZE)
         b[0] = StartId.B5.toByte()
         b[1] = dataId.toByte()
         val bytes = sanitize(text, maxChars)
@@ -377,9 +351,16 @@ object PacketBuilder {
         // terminator at index 19.
         val n = minOf(bytes.size, b.size - 3)
         if (n > 0) bytes.copyInto(b, destinationOffset = 2, endIndex = n)
-        b[19] = 0xFF.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
+
+    /**
+     * [textRow] addressed by row index, as the drivers expose it: row 0 (or
+     * below) is `0x5B 0x4C`, any higher row is `0x5B 0x63`.
+     */
+    internal fun textRowAt(row: Int, text: String): ByteArray =
+        textRow(if (row <= 0) OutboundId.TEXT_ROW1 else OutboundId.TEXT_ROW2, text)
 
     /**
      * Rider-name frame for the cluster greeting.
@@ -396,7 +377,7 @@ object PacketBuilder {
      * Sent on every connect, like the official `sendInitialData`, and whenever
      * the saved name changes while connected.
      */
-    fun riderName(name: String): ByteArray = textRow(OutboundId.RIDER_NAME, name)
+    internal fun riderName(name: String): ByteArray = textRow(OutboundId.RIDER_NAME, name)
 
     /**
      * Caller info text row: number and name.
@@ -406,20 +387,10 @@ object PacketBuilder {
      * call-state byte, so ringing, idle and ended differ only in the text
      * sent (clearing uses a blank row, see `RideService.sendCallEnded`).
      */
-    fun callerInfo(number: String, name: String?, state: Int = Command.CALL_RINGING): ByteArray {
+    internal fun callerInfo(number: String, name: String?, state: Int = Command.CALL_RINGING): ByteArray {
         val text = if (name.isNullOrBlank()) number else "$name · $number"
         return textRow(OutboundId.CALLER, text)
     }
-
-    /**
-     * Removed: `trafficSignal()` built `0x5B 0x52` text frames for
-     * traffic-signal hints, but `0x52` under `0x5B` is the **rider-name**
-     * channel (`DATA_ID_52`, verified three ways — see [riderName]). Sending
-     * TSL text there would overwrite the greeting, and TSL on the Ntorq is
-     * calibration-based (`sendTslSignal`/`sendTslTimer`) rather than a text
-     * row anyway. The `VEHICLE_MODE = 0x52` constant went with it: the official
-     * vehicle-control frame leads with `0x5A`, a different namespace.
-     */
 
     // ---- big-endian helpers ----
     //

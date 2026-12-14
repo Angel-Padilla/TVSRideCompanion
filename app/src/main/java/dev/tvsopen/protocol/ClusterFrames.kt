@@ -23,12 +23,7 @@ import java.util.Calendar
  * which the spec calls out explicitly. None of them carries the phone-side
  * checksum except [calibration], which has its own formula at byte 9.
  */
-object ClusterFrames {
-
-    const val SIZE = 20
-
-    private const val START = 0x5B
-    private const val END = 0xFF
+internal object ClusterFrames {
 
     // ---- media metadata ---------------------------------------------------
 
@@ -47,7 +42,8 @@ object ClusterFrames {
      * The spec's wording is "UTF-8 text (truncated to 16 bytes) + [FF] + zero
      * pad + [00]", i.e. the `0xFF` sits immediately after the text rather than
      * at the end. That is the shape the official builder produces, so it is
-     * reproduced literally: text at 2..17, `0xFF` at 18, `0x00` at 19.
+     * reproduced literally: text from byte 2, `0xFF` at `2 + text length`
+     * (byte 18 only for a full 16-byte text), zeros after it.
      *
      * **The data-id to field mapping is UNVERIFIED in both sources.** Our
      * official-constants transcription says 0x61 album, 0x63 artist, 0x65
@@ -55,12 +51,12 @@ object ClusterFrames {
      * Callers therefore pass the id explicitly instead of relying on a name.
      */
     fun mediaMeta(dataId: Int, text: String): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
         b[1] = dataId.toByte()
         val bytes = truncateUtf8(text, 16)
         bytes.copyInto(b, destinationOffset = 2)
-        b[2 + bytes.size] = END.toByte()
+        b[2 + bytes.size] = Wire.END.toByte()
         b[19] = 0x00
         return b
     }
@@ -82,12 +78,12 @@ object ClusterFrames {
      */
     fun pictogram(name: String): ByteArray {
         val b = ByteArray(21)
-        b[0] = START.toByte()
-        b[1] = 0x50
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.PICTOGRAM.toByte()
         val bytes = truncateUtf8(name, 17)
         bytes.copyInto(b, destinationOffset = 2)
         // Zero pad is already there; the tail is the pair, not one byte.
-        b[19] = END.toByte()
+        b[19] = Wire.END.toByte()
         b[20] = 0x00
         return b
     }
@@ -110,9 +106,10 @@ object ClusterFrames {
      * when non-empty), in that order.
      *
      * The official app pads by `String.length()` (chars) while encoding UTF-8
-     * bytes, so non-ASCII text can make the packet longer than its nominal size
-     * and the terminator lands late. That behaviour is mirrored deliberately:
-     * "fixing" it here would differ from the app the cluster was tested against.
+     * bytes, so non-ASCII text can make its packet longer than the nominal size
+     * and the terminator lands late. This builder does not reproduce that: the
+     * text is truncated to 17 UTF-8 bytes, so every packet is exactly 21 bytes
+     * with the terminator at byte 20.
      */
     fun callerFrames(
         nationalNumber: String?,
@@ -134,13 +131,13 @@ object ClusterFrames {
 
     private fun callerPacket(subId: Int, text: String): ByteArray {
         val b = ByteArray(21)
-        b[0] = START.toByte()
-        b[1] = 0x43
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.CALLER.toByte()
         b[2] = subId.toByte()
         val bytes = truncateUtf8(text, 17)
         bytes.copyInto(b, destinationOffset = 3)
         // Byte 20, after the 17 text bytes: 3 + 17 = 20.
-        b[20] = END.toByte()
+        b[20] = Wire.END.toByte()
         return b
     }
 
@@ -159,9 +156,9 @@ object ClusterFrames {
      */
     fun vehicleControl(level: Int, calendar: Calendar = Calendar.getInstance()): ByteArray {
         val l = level.coerceIn(1, 5)
-        val b = ByteArray(SIZE)
-        b[0] = 0x5A
-        b[1] = 0xF1.toByte()
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.A5.toByte()
+        b[1] = OutboundId.VEHICLE_CONTROL.toByte()
         b[2] = (if (l == 1) 1 else l * 2).toByte()
         b[3] = 9
         b[4] = 0
@@ -171,7 +168,7 @@ object ClusterFrames {
         b[13] = (calendar.get(Calendar.YEAR) and 0xFF).toByte()
         b[15] = 1
         b[16] = 0x01
-        b[19] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 
@@ -191,18 +188,18 @@ object ClusterFrames {
      * no upside.
      */
     fun userId(id: Long): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
-        b[1] = 0x22
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.USER_ID.toByte()
         var idBytes = BigInteger.valueOf(id).toByteArray()
         if (idBytes.size <= 2) idBytes = byteArrayOf(0x00) + idBytes
         idBytes.copyInto(b, destinationOffset = 2)
         var i = 2 + idBytes.size
-        while (i < SIZE - 1) {
-            b[i] = END.toByte()
+        while (i < Wire.END_INDEX) {
+            b[i] = Wire.END.toByte()
             i++
         }
-        b[SIZE - 1] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 
@@ -217,11 +214,11 @@ object ClusterFrames {
      * there, not here.
      */
     fun sms(text: String): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
-        b[1] = 0x53
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.SMS.toByte()
         truncateUtf8(text, 17).copyInto(b, destinationOffset = 2)
-        b[19] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 
@@ -238,12 +235,12 @@ object ClusterFrames {
         stateByte: Int,
         calendar: Calendar = Calendar.getInstance(),
     ): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
-        b[1] = 0x60
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.PLAY_PAUSE_STATE.toByte()
         b[3] = calendar.get(Calendar.HOUR_OF_DAY).toByte()
         b[7] = stateByte.toByte()
-        b[19] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 
@@ -273,9 +270,9 @@ object ClusterFrames {
         value: Int,
         b2: Int = 0x0A,
     ): ByteArray {
-        val b = ByteArray(SIZE)
-        b[0] = START.toByte()
-        b[1] = 0x73
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.CALIBRATION.toByte()
         b[2] = b2.toByte()
         b[3] = command.toByte()
         b[4] = 0x04
@@ -284,7 +281,7 @@ object ClusterFrames {
         b[7] = ((value shr 16) and 0xFF).toByte()
         b[8] = ((value shr 24) and 0xFF).toByte()
         b[9] = calibrationChecksum(b)
-        b[19] = END.toByte()
+        b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
 

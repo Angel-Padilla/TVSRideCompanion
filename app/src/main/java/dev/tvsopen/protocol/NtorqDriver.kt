@@ -6,7 +6,7 @@
 // The official app declares offsets with @ParsingMeta(start = N), where N is
 // **1-based**: start = 1 is the start byte, start = 2 is the data id. The
 // layouts below are converted to 0-based array indices.
-// `length = L` means a multi-byte little-endian integer spanning L bytes.
+// `length = L` means a multi-byte big-endian integer spanning L bytes.
 //
 // Every layout here is Confidence.VERIFIED_FROM_APK except where noted.
 
@@ -21,7 +21,7 @@ package dev.tvsopen.protocol
  * twice: the odometer read ~10x low. Engineering conversion lives in exactly
  * one place, `Session.onFrame`, which cites the byte index next to each use.
  */
-data class FieldSpec(
+internal data class FieldSpec(
     val field: Field,
     /** 0-based byte index. */
     val offset: Int,
@@ -59,18 +59,17 @@ data class FieldSpec(
  * 20 bytes: index 0 = start, index 1 = data id, index 19 = end (0xFF), with
  * checksum at index 18 for the frames that carry one.
  */
-data class FrameLayout(
+internal data class FrameLayout(
     val dataId: Int,
     val type: DataFrameType,
     val fields: List<FieldSpec>,
-    val checksumAt: Int? = 18,
 ) {
     fun decode(raw: ByteArray): DecodedFrame? {
         // Fixed-shape protocol: exactly 20 bytes with the 0xFF terminator.
         // Accepting short/long/bad-terminator frames here let them fall
         // through to GenericDriver and refresh freshness with garbage.
-        if (raw.size != 20) return null
-        if ((raw[19].toInt() and 0xFF) != 0xFF) return null
+        if (raw.size != Wire.FRAME_SIZE) return null
+        if ((raw[Wire.END_INDEX].toInt() and 0xFF) != Wire.END) return null
         val lead = raw[0].toInt() and 0xFF
         // The drivers accept 0x5A / 0x9B / 0x5B leads; rejecting anything but
         // 0x5A here degraded those frames to a framing-only GenericDriver
@@ -91,35 +90,35 @@ data class FrameLayout(
 }
 
 /** Frame catalogue, mirroring `DataFrameType` in the official app. */
-enum class DataFrameType(val officialName: String) {
-    CHALLENGE_FRAME("CHALLENGE_FRAME"),
-    SPEEDOMETER_DATA_5A_10_FRAME("SPEEDOMETER_DATA_5A_10_FRAME"),
-    SPEEDOMETER_DATA_5A_11_FRAME("SPEEDOMETER_DATA_5A_11_FRAME"),
-    BATTERY_PERCENTAGE_DATA_5A_13_FRAME("BATTERY_PERCENTAGE_DATA_5A_13_FRAME"),
-    SPEEDO_METER_1("SPEEDO_METER_1"),
-    SPEEDO_METER_2("SPEEDO_METER_2"),
-    SPEEDO_METER_3("SPEEDO_METER_3"),
-    SPEEDO_METER_4("SPEEDO_METER_4"),
-    SPEEDO_METER_5("SPEEDO_METER_5"),
-    DATA_LOGGED("DATA_LOGGED"),
-    DATA_SPEED_LOGGED("DATA_SPEED_LOGGED"),
-    INVALID_FRAME("INVALID_FRAME"),
-    DOC_TRANSFER_FRAME("DOC_TRANSFER_FRAME"),
-    MUSIC_FRAME("MUSIC_FRAME"),
-    DIALER_FRAME("DIALER_FRAME"),
-    USER_ID_VALIDATION_FRAME("USER_ID_VALIDATION_FRAME"),
-    SPEEDOMETER_TRIP_U546("SPEEDOMETER_TRIP_U546"),
-    SPEEDOMETER_DATA_5A_18_FRAME("SPEEDOMETER_DATA_5A_18_FRAME"),
-    SPEEDOMETER_DATA_5A_19_FRAME("SPEEDOMETER_DATA_5A_19_FRAME"),
-    SPEEDOMETER_DATA_5A_37_FRAME("SPEEDOMETER_DATA_5A_37_FRAME"),
-    SPEEDOMETER_DATA_5A_54_FRAME("SPEEDOMETER_DATA_5A_54_FRAME"),
-    SPEEDOMETER_DATA_5A_9D_FRAME("SPEEDOMETER_DATA_5A_9D_FRAME"),
-    SPEEDOMETER_DATA_5A_6D_FRAME("SPEEDOMETER_DATA_5A_6D_FRAME"),
-    SPEEDOMETER_DATA_5A_12_FRAME("SPEEDOMETER_DATA_5A_12_FRAME"),
-    SPEEDOMETER_DATA_5A_16_FRAME("SPEEDOMETER_DATA_5A_16_FRAME"),
-    SPEEDOMETER_DATA_5A_6B_FRAME("SPEEDOMETER_DATA_5A_6B_FRAME"),
-    SPEEDOMETER_DATA_5A_7D_FRAME("SPEEDOMETER_DATA_5A_7D_FRAME"),
-    WIFI_PASSWORD_5A_29_FRAME("WIFI_PASSWORD_5A_29_FRAME");
+internal enum class DataFrameType {
+    CHALLENGE_FRAME,
+    SPEEDOMETER_DATA_5A_10_FRAME,
+    SPEEDOMETER_DATA_5A_11_FRAME,
+    BATTERY_PERCENTAGE_DATA_5A_13_FRAME,
+    SPEEDO_METER_1,
+    SPEEDO_METER_2,
+    SPEEDO_METER_3,
+    SPEEDO_METER_4,
+    SPEEDO_METER_5,
+    DATA_LOGGED,
+    DATA_SPEED_LOGGED,
+    INVALID_FRAME,
+    DOC_TRANSFER_FRAME,
+    MUSIC_FRAME,
+    DIALER_FRAME,
+    USER_ID_VALIDATION_FRAME,
+    SPEEDOMETER_TRIP_U546,
+    SPEEDOMETER_DATA_5A_18_FRAME,
+    SPEEDOMETER_DATA_5A_19_FRAME,
+    SPEEDOMETER_DATA_5A_37_FRAME,
+    SPEEDOMETER_DATA_5A_54_FRAME,
+    SPEEDOMETER_DATA_5A_9D_FRAME,
+    SPEEDOMETER_DATA_5A_6D_FRAME,
+    SPEEDOMETER_DATA_5A_12_FRAME,
+    SPEEDOMETER_DATA_5A_16_FRAME,
+    SPEEDOMETER_DATA_5A_6B_FRAME,
+    SPEEDOMETER_DATA_5A_7D_FRAME,
+    WIFI_PASSWORD_5A_29_FRAME,
 }
 
 /**
@@ -141,7 +140,7 @@ enum class DataFrameType(val officialName: String) {
  * the data-id dispatch, and `BtData.isValidFrame()` accepts start bytes
  * 0x9B and 0x5A only.
  */
-object NtorqFrames {
+internal object NtorqFrames {
 
     /** NtorqSpeedOMeter1 — speed, odometer, fuel, trip, RPM. */
     val SM1 = FrameLayout(
@@ -347,9 +346,8 @@ class NtorqDriver(
      * that service, so the layout is expected to carry over — it is still the
      * first thing to verify on the Ntorq itself.
      *
-     * `textMessages`/`callerId` are on: the text-row and caller builders are
-     * implemented and `RideService` sends them. `calibration` and
-     * `wifiPassword` are off: no builder or consumer exists for either.
+     * `textMessages` is on: the text-row and caller builders are
+     * implemented and `RideService` sends them.
      * `findMyScooter` is off for the 125 Race, whose cluster has no verified
      * find-my packet; the other Ntorq-family models carry the flag byte.
      */
@@ -357,12 +355,6 @@ class NtorqDriver(
         findMyScooter = model != VehicleModel.NTORQ_125_RACE,
         navigationHud = true,
         textMessages = true,
-        callerId = true,
-        mediaTitle = false,
-        buttonGestures = false,
-        timeSync = true,
-        wifiPassword = false,
-        calibration = false,
         // Stock Ntorq is the one family that wires the 0x6B media map
         // (`BluetoothUtil.processMusicControlsUseBtData`); Jupiter's parse path
         // only logs it. Replaying those keys is therefore Ntorq-safe.
@@ -389,22 +381,17 @@ class NtorqDriver(
     override fun acceptsStartId(startId: Int): Boolean =
         startId == StartId.A5 || startId == StartId.B9
 
-    override fun decode(raw: ByteArray): DecodedFrame? {
-        if (raw.size < 2) return null
-        // The declared start-byte gate is authoritative for layout decode:
-        // a 0x5B lead is an outbound text frame shape, not an inbound Ntorq
-        // frame, and must not decode as SM1 via the shared layout reader.
-        // It can still fall through to framing-only capture below (the
-        // cluster's 0x5B identity frame is real wire traffic), which exposes
-        // no telemetry fields.
-        val dataId = raw[1].toInt() and 0xFF
-        val layout = if (acceptsStartId(raw[0].toInt() and 0xFF)) {
-            NtorqFrames.forDataId(dataId)
-        } else {
-            null
-        }
-        return layout?.decode(raw) ?: GenericDriver(model).decode(raw)
-    }
+    /** Framing-only fallback for frames with no Ntorq layout. */
+    private val framingOnly = GenericDriver(model)
+
+    // The declared start-byte gate is authoritative for layout decode:
+    // a 0x5B lead is an outbound text frame shape, not an inbound Ntorq
+    // frame, and must not decode as SM1 via the shared layout reader.
+    // It can still fall through to framing-only capture (the cluster's
+    // 0x5B identity frame is real wire traffic), which exposes no
+    // telemetry fields.
+    override fun decode(raw: ByteArray): DecodedFrame? =
+        decodeByLayout(raw, framingOnly, NtorqFrames::forDataId)
 
     /**
      * The keepalive, now carrying the clock.
@@ -451,10 +438,7 @@ class NtorqDriver(
      * `PacketBuilder.callerInfo` were both fully written. Row 0 is row 1.
      */
     override fun buildTextRow(row: Int, text: String): ByteArray? =
-        PacketBuilder.textRow(
-            if (row <= 0) OutboundId.TEXT_ROW1 else OutboundId.TEXT_ROW2,
-            text,
-        )
+        PacketBuilder.textRowAt(row, text)
 
     override fun buildCallerInfo(number: String, name: String?, state: Int): ByteArray? =
         PacketBuilder.callerInfo(number, name, state)

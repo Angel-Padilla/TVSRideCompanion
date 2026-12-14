@@ -6,8 +6,6 @@
 
 package dev.tvsopen.protocol
 
-import kotlinx.coroutines.flow.Flow
-
 /**
  * Frame layouts per model.
  *
@@ -76,7 +74,8 @@ interface ProtocolDriver {
      * Caller ID for the cluster's incoming-call display.
      *
      * Null when the model has no caller display. Separate from [buildTextRow]
-     * because the frame carries a call-state byte as well as text.
+     * because the caller row has its own data id. [state] is passed through,
+     * but no current builder encodes it in the frame.
      */
     fun buildCallerInfo(number: String, name: String?, state: Int): ByteArray? = null
 
@@ -187,13 +186,31 @@ object DriverRegistry {
 }
 
 /**
+ * Inbound decode shared by the layout-table drivers.
+ *
+ * The driver's own start-byte gate decides whether [layoutFor] is consulted at
+ * all; a frame with no matching layout (or a lead the driver does not accept)
+ * falls through to [framingOnly], which exposes no telemetry fields.
+ */
+internal fun ProtocolDriver.decodeByLayout(
+    raw: ByteArray,
+    framingOnly: GenericDriver,
+    layoutFor: (dataId: Int) -> FrameLayout?,
+): DecodedFrame? {
+    if (raw.size < 2) return null
+    val dataId = raw[1].toInt() and Wire.BYTE_MASK
+    val layout = if (acceptsStartId(raw[0].toInt() and Wire.BYTE_MASK)) layoutFor(dataId) else null
+    return layout?.decode(raw) ?: framingOnly.decode(raw)
+}
+
+/**
  * Framing-only driver: validates the fixed 20-byte shape (start byte and
  * terminator), exposes the data ID, and decodes nothing model-specific.
  * This is the honest default for a model nobody has reverse engineered yet.
  * It deliberately applies no checksum: SmartXonnect frames carry none on
  * the paths this driver serves.
  */
-class GenericDriver(
+internal class GenericDriver(
     override val model: VehicleModel,
 ) : ProtocolDriver {
 
@@ -216,8 +233,8 @@ class GenericDriver(
         // Same fixed shape as every other SmartXonnect frame. Without this a
         // truncated or unterminated frame still produced a DecodedFrame and
         // refreshed telemetry freshness in Session.
-        if (raw.size != 20) return null
-        if ((raw[19].toInt() and 0xFF) != 0xFF) return null
+        if (raw.size != Wire.FRAME_SIZE) return null
+        if ((raw[Wire.END_INDEX].toInt() and 0xFF) != Wire.END) return null
         if (!acceptsStartId(raw[0].toInt() and 0xFF)) return null
         return DecodedFrame(
             startId = raw[0].toInt() and 0xFF,
