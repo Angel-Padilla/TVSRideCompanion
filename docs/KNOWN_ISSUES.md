@@ -15,6 +15,16 @@ Line numbers are as of commit `3c31429`.
   (`RideService.kt:468`), which is published before service discovery
   (`ScooterBleService.kt:381`). A cluster that connects and then fails
   discovery is retried indefinitely.
+- **Fixed 2026-12-15, checked against the simulator only:**
+  - **A waiting reconnect could not be cancelled.** It cleared its own handle as
+    its wait began. Picking another cluster during the wait was then switched
+    back when the old retry fired, a disconnect left the retry running, and a
+    connect timeout started a second retry chain. The handle now stays until
+    the retry fires.
+  - **The first write raced the notification subscription.** A frame sent
+    while the descriptor write was pending (usually the rider name) was
+    answered busy and lost without a log line. Writes now wait for the
+    subscription to finish, and a failed rider-name write is logged.
 
 ## Cluster buttons
 

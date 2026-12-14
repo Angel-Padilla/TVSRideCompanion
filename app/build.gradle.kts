@@ -120,6 +120,14 @@ detekt {
     baseline = rootProject.file("config/detekt/baseline.xml")
 }
 
+// Robolectric's runtime jar, resolved like any other dependency (see
+// prepareRobolectricRuntime below). The jar is self-contained.
+val robolectricRuntime: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -174,6 +182,25 @@ dependencies {
     // Embedded OpenStreetMap view for in-app navigation (see
     // dev.tvsopen.nav.maps).
     implementation(libs.osmdroid.android)
+
+    robolectricRuntime(libs.robolectric.android.all)
+}
+
+// Robolectric's Android runtime jar comes through Gradle, not Robolectric.
+// Left to itself, Robolectric downloads the ~150 MB jar at test time with its
+// own HTTP client, outside Gradle's cache, and CI failed on that download
+// (MavenArtifactFetcher IOException, discussion #21). With
+// robolectric.dependency.dir set, it reads the jar from that folder and never
+// downloads; Gradle fetches it once, with retries, into its cached store.
+val robolectricDeps = layout.buildDirectory.dir("robolectric-deps")
+val prepareRobolectricRuntime by tasks.registering(Sync::class) {
+    from(robolectricRuntime)
+    into(robolectricDeps)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareRobolectricRuntime)
+    val dir = robolectricDeps.get().asFile.absolutePath
+    systemProperty("robolectric.dependency.dir", dir)
 }
 
 // CPU budget: see AGENTS.md — local builds pass --no-daemon --max-workers=2

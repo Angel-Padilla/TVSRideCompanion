@@ -250,14 +250,14 @@ class LinkControllerTest {
     }
 
     /**
-     * The retry clears its own reference as soon as it starts, before its wait
-     * (`if (reconnectJob === self) reconnectJob = null`). So during the wait
-     * `reconnectJob` is null, the "already pending" guard does not hold, and a
-     * DISCONNECTED from the 15 s connect watchdog schedules a second, parallel
-     * retry that also advances the shared counter.
+     * A retry keeps its handle until it fires, so while one is waiting the
+     * "already pending" guard holds: a DISCONNECTED from the 15 s connect
+     * watchdog does not start a second, parallel retry chain. (Before
+     * 2026-12-15 the retry cleared its handle as it started waiting, and the
+     * watchdog started a second chain that shared the counter.)
      */
     @Test
-    fun `pinned - a connect watchdog during a pending retry starts a second retry chain`() {
+    fun `a connect watchdog during a pending retry does not start a second retry chain`() {
         droppedLink()
         sched.advanceTo(15_000) // retry 1 at 5 s, retry 2 "keeping it" at 15 s, retry 3 due 35 s
         host.clear()
@@ -269,11 +269,13 @@ class LinkControllerTest {
                 "publish DISCONNECTED $a",
                 "D: state -> DISCONNECTED",
                 "link#2 disconnected",
-                "I: unexpected drop; reconnect 4/10 in 40000ms",
             ),
             host.events,
         )
-        assertEquals(listOf(35_000L, 60_000L), sched.pendingTimerDueTimes())
+        host.clear()
+        sched.advanceTo(35_000) // retry 3 runs on the original schedule
+        assertTrue(host.events.contains("I: connecting to Ntorq 125 Race at $a"))
+        assertEquals(listOf(a, a, a), transport.connects)
     }
 
     // ---- when the attempt counter resets ----
@@ -295,13 +297,13 @@ class LinkControllerTest {
     }
 
     /**
-     * Because the reset happens at the GATT connect, a cluster that accepts
-     * the connect and then drops (say, before service discovery completes)
-     * restarts the count at 1/10, and the retry left over from the previous
-     * round still fires on its own schedule.
+     * The counter resets at the GATT connect, so a cluster that accepts the
+     * connect and then drops (say, before service discovery completes) counts
+     * from 1 again. The drop does not start a second chain beside the retry
+     * already waiting: that retry, scheduled before the connect, runs alone.
      */
     @Test
-    fun `pinned - a connect that drops again restarts at 1 of 10 alongside the earlier retry`() {
+    fun `a connect that drops again does not run a second chain beside the waiting retry`() {
         droppedLink()
         sched.advanceTo(5_000) // retry 1; retry 2 due 15 s
         sched.advanceTo(6_000)
@@ -313,15 +315,12 @@ class LinkControllerTest {
         sched.advanceTo(15_000)
         assertEquals(
             listOf(
-                "7000 I: unexpected drop; reconnect 1/10 in 5000ms",
-                "12000 I: connecting to Ntorq 125 Race at $a",
-                "12000 I: unexpected drop; reconnect 2/10 in 10000ms",
-                "15000 I: connection to requested cluster already active; keeping it",
-                "15000 I: unexpected drop; reconnect 3/10 in 20000ms",
+                "15000 I: connecting to Ntorq 125 Race at $a",
+                "15000 I: unexpected drop; reconnect 1/10 in 5000ms",
             ),
             host.timedLogs.filter { it.split(' ')[0].toLong() >= 7_000 && " I: " in it },
         )
-        assertEquals(listOf(22_000L, 35_000L), sched.pendingTimerDueTimes())
+        assertEquals(listOf(a, a, a), transport.connects)
     }
 
     @Test
@@ -381,21 +380,15 @@ class LinkControllerTest {
         assertEquals(listOf(a), transport.connects)
     }
 
-    /**
-     * teardown's `reconnectJob?.cancel()` misses a retry that has already
-     * started its wait, because the retry cleared that reference itself. What
-     * actually stops it in production is `scope.cancel()` in onDestroy, which
-     * ACTION_DISCONNECT reaches through stopSelf.
-     */
     @Test
-    fun `pinned - teardown alone does not cancel a retry that has started waiting`() {
+    fun `teardown cancels a retry that is waiting`() {
         droppedLink()
         link.teardown()
         sched.runCurrent()
         host.clear()
-        sched.advanceTo(5_000)
-        assertEquals(listOf(a, a), transport.connects)
-        assertTrue(host.events.contains("I: connecting to Ntorq 125 Race at $a"))
+        sched.advanceTo(60_000)
+        assertEquals(listOf(a), transport.connects)
+        assertFalse(host.events.any { "connecting to" in it })
     }
 
     // ---- connect while a link is up ----
@@ -478,22 +471,40 @@ class LinkControllerTest {
     }
 
     /**
-     * A retry remembers the address it was scheduled for. If the rider picks
-     * another cluster during the wait, that retry later finds the new link
-     * CONNECTING, sees a different address, and switches back. Its own re-arm
-     * is then refused because the switch is in progress.
+     * Picking another cluster while a retry for the old one waits cancels
+     * that retry. It used to survive (it had cleared its own handle), fire
+     * against the new link and switch back to the old cluster: seen on a
+     * phone, 2026-12-15, 170 ms after the rider picked the simulator.
      */
     @Test
-    fun `pinned - a retry for the old cluster switches back after the rider picked another`() {
+    fun `a pick during a retry's wait cancels the retry for the old cluster`() {
         droppedLink()
         sched.advanceTo(1_000)
         assertTrue(link.connect(b, race)) // link is DISCONNECTED: a fresh connect
         sched.runCurrent()
         host.clear()
-        sched.advanceTo(5_000)
-        assertTrue(host.events.contains("I: switching connection to Ntorq 125 Race"))
-        assertFalse(host.events.any { "unexpected drop" in it })
-        assertEquals(listOf(a, b, a), transport.connects)
+        sched.advanceTo(60_000)
+        assertFalse(host.events.any { "switching connection" in it })
+        assertEquals(listOf(a, b), transport.connects)
+    }
+
+    /**
+     * The guard behind the cancel: a retry that fires anyway (the pick landed
+     * while it was already running) does nothing for a cluster that is no
+     * longer the target.
+     */
+    @Test
+    fun `a retry for a cluster that is no longer the target does nothing`() {
+        droppedLink()
+        sched.advanceTo(5_000) // retry 1 connecting to a; retry 2 due 15 s
+        transport.connectTimeout()
+        sched.runCurrent()
+        assertTrue(link.connect(b, race)) // a was DISCONNECTED: fresh connect to b
+        sched.runCurrent()
+        host.clear()
+        sched.advanceTo(60_000)
+        assertFalse(host.events.any { "switching connection" in it || "at $a" in it })
+        assertEquals(b, transport.connects.last())
     }
 
     // ---- the production scheduler ----

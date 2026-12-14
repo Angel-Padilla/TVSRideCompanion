@@ -102,6 +102,13 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
     @Volatile
     private var writeChar: BluetoothGattCharacteristic? = null
 
+    // True from service-ready until the CCCD writes finish. The first app
+    // write (the rider-name greeting) used to go out while the descriptor
+    // write was still pending; the stack answered busy and the frame was lost.
+    // Writes wait for this the same way they wait for writeChar.
+    @Volatile
+    private var subscribing = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** Set once per connection, so the MTU callback and the fallback timer
@@ -182,6 +189,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             Log.e(TAG, "connectGatt refused: ${e.message}")
             gatt = null
             writeChar = null
+            subscribing = false
             discoveryStarted = false
             _state.value = ConnectionState.DISCONNECTED
             return false
@@ -191,6 +199,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             // this as started left the transport in CONNECTING forever.
             Log.w(TAG, "connectGatt returned null; treating as failure")
             writeChar = null
+            subscribing = false
             discoveryStarted = false
             _state.value = ConnectionState.DISCONNECTED
             return false
@@ -207,6 +216,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         writeLock.withLock {
             gatt?.let { closeGatt(it) }
             writeChar = null
+            subscribing = false
         }
         _state.value = ConnectionState.DISCONNECTED
     }
@@ -236,6 +246,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             return
         }
         writeChar = null
+        subscribing = false
         mainHandler.removeCallbacksAndMessages(null)
         gatt = null
         discoveryStarted = false
@@ -255,6 +266,12 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         _state.value = ConnectionState.DISCONNECTED
     }
 
+    /** Service discovery or the notification subscription is still running. */
+    private fun settingUp() = writeChar == null || subscribing
+
+    /** [settingUp] on a link that is still up, so waiting for it can pay off. */
+    private fun setupPending() = settingUp() && gatt != null && _state.value == ConnectionState.CONNECTED
+
     /**
      * Enqueue a write. Never throws; BLE failures are reported through
      * [ConnectionState] and the log, because a dropped frame is recoverable
@@ -265,12 +282,13 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         // after MTU + service discovery. Frames sent from the CONNECTED branch
         // — the rider-name greeting, the first keepalive, the first nav step —
         // were dropped as "no write characteristic" and never retried. Wait
-        // briefly for setup; other writers queue on this lock anyway.
-        if (_state.value == ConnectionState.CONNECTED && writeChar == null) {
+        // briefly for setup; other writers queue on this lock anyway. Setup
+        // includes the CCCD writes: a write sent while one is pending is
+        // answered busy. If the subscription has not finished by the
+        // deadline, the write is attempted anyway.
+        if (_state.value == ConnectionState.CONNECTED && settingUp()) {
             val deadline = SystemClock.elapsedRealtime() + WRITE_READY_WAIT_MS
-            while (writeChar == null && gatt != null &&
-                _state.value == ConnectionState.CONNECTED &&
-                SystemClock.elapsedRealtime() < deadline) {
+            while (setupPending() && SystemClock.elapsedRealtime() < deadline) {
                 delay(50)
             }
         }
@@ -487,6 +505,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                 failLink(g)
                 return
             }
+            subscribing = true
             writeChar = ch
             Log.i(
                 TAG,
@@ -562,7 +581,12 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
     private fun writeNextCccd(g: BluetoothGatt) {
         val next = synchronized(cccdLock) {
             if (cccdQueue.isNotEmpty()) cccdQueue.removeFirst() else null
-        } ?: return
+        }
+        if (next == null) {
+            // Queue drained: notifications are on and app writes may start.
+            subscribing = false
+            return
+        }
         // The two writeDescriptor overloads differ in return type: the API-33 one
         // returns an Int status code, the deprecated one a Boolean. An
         // if/else mixing them infers `Comparable & Serializable`, so
@@ -708,7 +732,10 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             if (cccd != null && canNotify) pending += cccd
             else Log.d(TAG, "no notifiable CCCD for $uuid")
         }
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) {
+            subscribing = false
+            return
+        }
         synchronized(cccdLock) {
             cccdQueue.clear()
             cccdQueue.addAll(pending)

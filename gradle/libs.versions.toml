@@ -16,6 +16,11 @@ composeBom = "2024.09.03"
 osmdroid = "6.1.20"
 junit = "4.13.2"
 robolectric = "4.17"
+# The runtime jar Robolectric 4.17 uses for SDK 34 (SCREENSHOT_SDK in
+# app/src/test/java/dev/tvsopen/ui/screenshot/ScreenshotSupport.kt). Change it
+# with either of those: a mismatch fails the screenshot tests with
+# "Path is not a file".
+robolectricAndroidAll = "14-robolectric-10818077-i7"
 roborazzi = "1.60.0"
 orgJson = "20240303"
 
@@ -38,6 +43,7 @@ osmdroid-android = { module = "org.osmdroid:osmdroid-android", version.ref = "os
 junit = { module = "junit:junit", version.ref = "junit" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-android-all = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
 roborazzi-junit-rule = { module = "io.github.takahirom.roborazzi:roborazzi-junit-rule", version.ref = "roborazzi" }

@@ -27,9 +27,8 @@ internal interface LinkScheduler {
      * Start a task that first calls [onStart] with its own handle, then waits
      * [delayMs], then runs [block] unless it was cancelled meanwhile.
      *
-     * The two phases are separate because the reconnect logic depends on the
-     * first one: the retry clears its own pending reference the moment it
-     * starts, before the wait. See [LinkController.scheduleReconnect].
+     * [onStart] hands the task its own handle, so [block] can tell whether the
+     * pending reference still points at it. See [LinkController.scheduleReconnect].
      */
     fun launchDelayed(delayMs: Long, onStart: (LinkTask) -> Unit, block: () -> Unit): LinkTask
 }
@@ -43,9 +42,8 @@ internal data class JobTask(val job: Job) : LinkTask {
 /**
  * The scheduler `RideService` has always used: a coroutine on its scope.
  *
- * [launchDelayed] is the old `reconnectJob = scope.launch { selfClear; delay;
- * retry }` with the self-clear passed in, so the task starts, races the
- * caller's assignment of the handle, and waits on `delay` exactly as before.
+ * [launchDelayed] hands the coroutine its own handle, then waits on `delay`
+ * and runs the block, so a cancel at any point in the wait stops it.
  */
 internal class CoroutineLinkScheduler(private val scope: CoroutineScope) : LinkScheduler {
     override fun launch(nonCancellable: Boolean, block: suspend () -> Unit): LinkTask =
@@ -331,16 +329,17 @@ internal class LinkController(
         reconnectAttempt++
         val wait = ReconnectPolicy.delayMs(attempt)
         log.i("unexpected drop; reconnect ${attempt + 1}/${ReconnectPolicy.MAX_ATTEMPTS} in ${wait}ms")
-        reconnectJob = scheduler.launchDelayed(
-            wait,
-            onStart = { self ->
-                // This job is no longer "pending" once it runs. Clearing the
-                // reference here lets the reschedule below succeed: otherwise
-                // scheduleReconnect sees its own still-active job and refuses,
-                // and a CONNECTING-but-stuck attempt stops all further retries.
-                if (reconnectJob == self) reconnectJob = null
-            },
-        ) {
+        var self: LinkTask? = null
+        reconnectJob = scheduler.launchDelayed(wait, onStart = { self = it }) {
+            // No longer "pending" once it fires: clear the reference so the
+            // re-arm below is not refused as already pending, and a
+            // CONNECTING-but-stuck attempt keeps retrying. It is cleared here,
+            // not when the wait starts: cleared then, nothing could cancel a
+            // waiting retry, and a pick of another cluster during the wait was
+            // switched back when it fired (seen on a phone, 2026-12-15).
+            if (reconnectJob == self) reconnectJob = null
+            // The rider picked another cluster since this was scheduled.
+            if (!address.equals(lastAddress, ignoreCase = true) || model != lastModel) return@launchDelayed
             if (transport?.state?.value == ConnectionState.CONNECTED) return@launchDelayed
             val attemptBefore = reconnectAttempt
             connect(address, model)

@@ -512,7 +512,12 @@ class RideService : android.app.Service() {
         }
         val frame = drv.buildRiderName(name) ?: return
         scope.launch {
-            if (transport.write(frame)) Log.i(TAG, "rider name sent (${name.length} chars)")
+            // A failed write was silent here, so a missing greeting left no trace.
+            if (transport.write(frame)) {
+                Log.i(TAG, "rider name sent (${name.length} chars)")
+            } else {
+                Log.w(TAG, "rider name not sent; link not ready")
+            }
         }
     }
 
