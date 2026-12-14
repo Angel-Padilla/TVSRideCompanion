@@ -18,7 +18,7 @@
     <ID>CyclomaticComplexMethod:OverviewScreen.kt$@Composable fun OverviewScreen(modifier: Modifier = Modifier)</ID>
     <ID>CyclomaticComplexMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
     <ID>CyclomaticComplexMethod:ScanScreen.kt$@Composable fun ScanScreen( scanner: ScooterScanner, pairing: ScooterPairing, lastModelId: String?, onPick: (address: String, model: VehicleModel) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$suspend fun write(bytes: ByteArray): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$override suspend fun write(bytes: ByteArray): Boolean</ID>
     <ID>CyclomaticComplexMethod:Session.kt$internal fun Telemetry.reduce( frame: DecodedFrame, fuelLowNibble: Boolean, nowMillis: Long, ): Telemetry</ID>
     <ID>CyclomaticComplexMethod:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
     <ID>ForEachOnRange:Logger.kt$Logger$(2..FILE_KEEP) .map { File(dir, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
@@ -112,7 +112,6 @@
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$15_000</ID>
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$200</ID>
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$299</ID>
-    <ID>MagicNumber:MapsNotificationListener.kt$NavInstruction$1000</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$0xFF</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$16</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$170</ID>
@@ -120,6 +119,7 @@
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$256</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$48</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$8</ID>
+    <ID>MagicNumber:NavInstruction.kt$NavInstruction$1000</ID>
     <ID>MagicNumber:NavParsing.kt$NavParsing$0.3048</ID>
     <ID>MagicNumber:NavParsing.kt$NavParsing$1000</ID>
     <ID>MagicNumber:NavParsing.kt$NavParsing$12</ID>
@@ -129,70 +129,15 @@
     <ID>MagicNumber:NavParsing.kt$NavParsing$3</ID>
     <ID>MagicNumber:NavParsing.kt$NavParsing$59</ID>
     <ID>MagicNumber:NavParsing.kt$NavParsing$60</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$10</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$11</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$12</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$13</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$14</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$15</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$16</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$17</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$18</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$19</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$20</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$21</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$22</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$23</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$24</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$25</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$3</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$34</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$35</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$36</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$37</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$4</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$41</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$5</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$50</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$51</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$52</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$53</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$54</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$55</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$56</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$57</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$6</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$65</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$66</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$67</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$68</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$69</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$7</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$70</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$71</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$8</ID>
-    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$9</ID>
-    <ID>MagicNumber:NavigationBridge.kt$NavigationBridge$0xFFFF</ID>
+    <ID>MagicNumber:NavTick.kt$0xFFFF</ID>
     <ID>MagicNumber:NavigationBridge.kt$NavigationBridge$80</ID>
     <ID>MagicNumber:NtorqDriver.kt$FieldSpec$0xFF</ID>
     <ID>MagicNumber:NtorqDriver.kt$FieldSpec$8</ID>
     <ID>MagicNumber:NtorqDriver.kt$FrameLayout$0xFF</ID>
     <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$19</ID>
     <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$3</ID>
-    <ID>MagicNumber:OsrmRoute.kt$15</ID>
-    <ID>MagicNumber:OsrmRoute.kt$16</ID>
-    <ID>MagicNumber:OsrmRoute.kt$22</ID>
-    <ID>MagicNumber:OsrmRoute.kt$24</ID>
-    <ID>MagicNumber:OsrmRoute.kt$3</ID>
-    <ID>MagicNumber:OsrmRoute.kt$4</ID>
-    <ID>MagicNumber:OsrmRoute.kt$5</ID>
-    <ID>MagicNumber:OsrmRoute.kt$6</ID>
     <ID>MagicNumber:OsrmRoute.kt$60</ID>
-    <ID>MagicNumber:OsrmRoute.kt$68</ID>
     <ID>MagicNumber:OsrmRoute.kt$6_371_000.0</ID>
-    <ID>MagicNumber:OsrmRoute.kt$7</ID>
-    <ID>MagicNumber:OsrmRoute.kt$8</ID>
-    <ID>MagicNumber:OsrmRoute.kt$9</ID>
     <ID>MagicNumber:OsrmRoute.kt$RouteData$110_540.0</ID>
     <ID>MagicNumber:OsrmRoute.kt$RouteData$111_320.0</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$0xFF</ID>
@@ -242,15 +187,11 @@
     <ID>MatchingDeclarationName:NavAppPicker.kt$NavApp</ID>
     <ID>MaxLineLength:HomeScreen.kt$if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)</ID>
     <ID>MaxLineLength:MapsNotificationListener.kt$MapsNotificationListener$subtitle = if (label.isNotBlank() &amp;&amp; number.isNotBlank()) "$label · $number" else number.ifBlank { label }</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\broundabout\\b.*\\b(?:second|2nd)\\s+exit\\b|\\b(?:second|2nd)\\s+exit\\b.*\\broundabout\\b|\\bsegunda salida\\b"</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\broundabout\\b.*\\b(?:third|3rd)\\s+exit\\b|\\b(?:third|3rd)\\s+exit\\b.*\\broundabout\\b|\\btercera salida\\b"</ID>
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bslight left\\b|\\bkeep left\\b|\\bligeramente a la izquierda\\b|\\bmantente a la izquierda\\b|\\bcarril izquierdo\\b"</ID>
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bslight right\\b|\\bkeep right\\b|\\bligeramente a la derecha\\b|\\bmantente a la derecha\\b|\\bcarril derecho\\b"</ID>
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bstraight\\b|\\bcontinue\\b|\\bcontinua\\b|\\bsigue recto\\b|\\brecto\\b|\\bdirigete\\b|\\bdir[ií]gete\\b"</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:fifth|5th)\\s+exit\\b|\\b(?:fifth|5th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 69</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:fourth|4th)\\s+exit\\b|\\b(?:fourth|4th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 68</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:second|2nd)\\s+exit\\b|\\b(?:second|2nd)\\s+exit\\b.*\\broundabout\\b|\\bsegunda salida\\b", RegexOption.IGNORE_CASE) to 66</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:seventh|7th)\\s+exit\\b|\\b(?:seventh|7th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 71</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:sixth|6th)\\s+exit\\b|\\b(?:sixth|6th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 70</ID>
-    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:third|3rd)\\s+exit\\b|\\b(?:third|3rd)\\s+exit\\b.*\\broundabout\\b|\\btercera salida\\b", RegexOption.IGNORE_CASE) to 67</ID>
     <ID>NewLineAtEndOfFile:BootReceiver.kt$dev.tvsopen.transport.BootReceiver.kt</ID>
     <ID>NewLineAtEndOfFile:ClusterButtons.kt$dev.tvsopen.transport.ClusterButtons.kt</ID>
     <ID>NewLineAtEndOfFile:FieldReadTest.kt$dev.tvsopen.protocol.FieldReadTest.kt</ID>
@@ -318,7 +259,7 @@
     <ID>TooManyFunctions:PacketBuilder.kt$PacketBuilder</ID>
     <ID>TooManyFunctions:ProtocolDriver.kt$ProtocolDriver</ID>
     <ID>TooManyFunctions:RideService.kt$RideService : Service</ID>
-    <ID>TooManyFunctions:ScooterBleService.kt$ScooterBleService</ID>
+    <ID>TooManyFunctions:ScooterBleService.kt$ScooterBleService : FrameWriter</ID>
     <ID>TooManyFunctions:Session.kt$Session</ID>
     <ID>UnusedParameter:NavShortCodes.kt$NavShortCodes$max: Int</ID>
     <ID>UnusedParameter:PacketBuilder.kt$PacketBuilder$state: Int = Command.CALL_RINGING</ID>

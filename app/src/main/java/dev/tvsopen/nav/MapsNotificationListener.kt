@@ -23,103 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * One turn-by-turn instruction, normalised across map providers.
- */
-data class NavInstruction(
-    /** "Turn left", "Roundabout, exit 2", … — the maneuver. */
-    val title: String,
-    /** "Onto NH44" — the street. */
-    val street: String,
-    /** Metres to the maneuver; -1 when unknown. */
-    val distanceMeters: Int,
-    val etaMinutes: Int = 0,
-    /** Resolved cluster pictogram id, or null when unresolved. */
-    val pictogram: Int?,
-    val provider: String,
-) {
-    /**
-     * Best single line for this cluster's display.
-     *
-     * The maneuver first, the street second. The provider that is actually in
-     * use here (`com.tvsm.connect`) posts the maneuver as the title and trip
-     * metrics (`"2.32 km • 3 min • 11:40 AM ETA"`) as the text — preferring the
-     * street therefore showed an ETA fragment where the turn instruction
-     * belongs, on both lines at once. The Google Maps shape is the mirror:
-     * its title is distance-only (`"550 m"`), so [NavParsing] leaves the
-     * maneuver empty and this falls through to the street, which is the road.
-     *
-     * The raw instruction is compressed to short codes ([NavShortCodes]) so a
-     * 10/12-character row fits far more, prefixed with an ASCII arrow for
-     * glanceability, and rolled ([RollingText]) when it still overflows so the
-     * tail scrolls into view instead of being clipped. [tick] advances once
-     * per bridge send; pass 0 for a static snapshot.
-     *
-     * The 17-byte payload is still sent; the bytes beyond the row are
-     * zero-padded and the `0xFF` terminator stays at index 19, because that is
-     * the frame shape the cluster expects. Only the character count changed.
-     */
-    fun displayLine(maxChars: Int = RowChars.NTORQ, tick: Int = 0): String {
-        val combined = listOf(title, street)
-            .firstOrNull { it.isNotBlank() } ?: "Navigating"
-        val compressed = NavShortCodes.compress(combined)
-        val arrow = NavShortCodes.asciiArrow(pictogram)
-        val full = if (arrow.isNotEmpty()) "$arrow $compressed" else compressed
-        return RollingText.window(full, maxChars, tick)
-    }
-
-    /** Line 1: the maneuver only, with its arrow. Place names belong on line 2. */
-    fun maneuverLine(maxChars: Int = RowChars.NTORQ_LINE_1, tick: Int = 0): String {
-        // Maps often posts only a distance as the title. Line 1 still has to
-        // say something; never fall back to the street, that belongs on line 2.
-        val maneuver = title.takeIf { it.isNotBlank() } ?: "GO"
-        val compressed = NavShortCodes.compress(maneuver)
-        val arrow = NavShortCodes.asciiArrow(pictogram)
-        val full = if (arrow.isNotEmpty()) "$arrow $compressed".trim() else compressed
-        return RollingText.window(full, maxChars, tick)
-    }
-
-    /** Line 2: the place/street, with ETA and distance when known. */
-    fun streetLine(maxChars: Int = RowChars.NTORQ_LINE_2, tick: Int = 0): String {
-        // Fit only the place name. Applying the dictionary to the combined
-        // metrics line abbreviated "Example Road" into an initial and lost the
-        // street entirely on a 12-character row.
-        val place = NavShortCodes.fitStreet(street, maxChars)
-        val raw = listOf(
-            place,
-            if (etaMinutes > 0) "ETA ${etaMinutes}m" else "",
-            if (distanceMeters >= 1000)
-                "${distanceMeters / 1000}Km ${distanceMeters % 1000}m"
-            else if (distanceMeters > 0) "${distanceMeters}m" else "",
-        ).filter { it.isNotEmpty() }.joinToString(" ")
-        return RollingText.window(NavShortCodes.compress(raw), maxChars, tick)
-    }
-
-    /**
-     * The ETA / distance line, in TVS's own rendering.
-     *
-     * `10Km 700m` for multi-kilometre distances (as the manual prints it),
-     * plain metres below that. Truncated to the row: without the take, a
-     * `"ETA 3m 2Km 320m"` line overran the 10-character maneuver row and the
-     * cluster clipped the distance off the end. Rolls like [displayLine] when
-     * it still overflows.
-     */
-    fun metricsLine(maxChars: Int = RowChars.NTORQ_LINE_1, tick: Int = 0): String {
-        val d = when {
-            // -1 is NavParsing's "unknown distance" sentinel. Never ship it as
-            // "-1m", and never turn it into an invented "0m" on the cluster.
-            distanceMeters < 0 -> ""
-            distanceMeters >= 1000 -> "${distanceMeters / 1000}Km ${distanceMeters % 1000}m"
-            else -> "${distanceMeters}m"
-        }
-        val raw = listOf(
-            if (etaMinutes > 0) "ETA ${etaMinutes}m" else "",
-            d,
-        ).filter { it.isNotEmpty() }.joinToString(" ")
-        return RollingText.window(NavShortCodes.compress(raw), maxChars, tick)
-    }
-}
-
-/**
  * Reads turn-by-turn out of *any* maps app.
  *
  * This is the same approach as the official app
@@ -202,76 +105,63 @@ class MapsNotificationListener : NotificationListenerService() {
         // notification did or did not reach the cluster.
         Log.d(TAG, "notification posted category=$category ongoing=$ongoing")
 
-        // Trust known maps packages and explicit navigation extras. For unknown
-        // packages, require a structural navigation marker (the same test the
-        // watchdog uses: category, navigation channel id, or nav extras on an
-        // ongoing notification) as well as distance-like content: the loose
-        // "ongoing + has text + distance >= 0" fallback misfires on non-nav
-        // notifications whose text contains time units that look like metres
-        // (e.g. a system charging notification "1 h 13 m until full" parses
-        // "13 m" as 13 metres and was mirrored as a turn).
+        // What this notification is — navigation, a call, a message or
+        // nothing — is decided by NotificationClassifier from plain values, so
+        // the decision is unit-tested. This method only gathers the facts and
+        // acts on the answer.
         val hasNavExtras = extras.containsKey("android.app.extra.MAPS_MODE") ||
             extras.containsKey("navigation.mode")
-        val structuralNav = NavWatchdogPolicy.isLiveNavNotification(
-            ongoing = ongoing,
-            category = category,
-            channelId = n.notification?.channelId,
-            hasNavExtras = hasNavExtras,
-        )
-        val looksLikeNav = pkg in allowedPackages() || hasNavExtras ||
-            (structuralNav &&
-                title.isNotEmpty() && (text.isNotEmpty() || bigText.isNotEmpty()) &&
-                distance >= 0)
-
-        if (looksLikeNav) {
-            // Google Maps carries the turn direction as a drawn arrow in its
-            // large icon, not as readable text. Read it so the cluster gets a
-            // real pictogram instead of "GO". Text-keyword resolution still
-            // wins when the provider supplies an instruction.
-            // Render the icon only when text resolution found no pictogram:
-            // reading it on every post (Maps reposts every ~10 s) wasted
-            // main-thread bitmap work whenever the result was discarded.
-            val grid = if (pkg == GOOGLE_MAPS && parsed.pictogram == null) {
-                runCatching { NavIconReader.read(applicationContext, n.notification?.getLargeIcon()) }
-                    .getOrNull()
-            } else null
-            val arrow = grid?.let { ArrowGridClassifier.classify(it) }
-            if (arrow != lastLoggedArrow) {
-                lastLoggedArrow = arrow
-                Log.i(TAG, "nav largeIcon ${NavIconReader.describe(grid)} -> $arrow")
-            }
-            postNav(pkg, parsed.copy(pictogram = parsed.pictogram ?: arrow), n.key)
-            return
-        }
-
         val prefs = RidePrefs.load(this)
-        val structuralCall = category == Notification.CATEGORY_CALL ||
-            extras.containsKey("android.telecom.extra.INCOMING_CALL_EXTRAS") ||
-            extras.containsKey("android.telecom.extra.INCOMING_CALL_ADDRESS")
-        val selectedCall = pkg in prefs.extraCallPackages && looksLikeCall(title, text)
-        // Any-app mode still needs a call-shaped notification; otherwise every
-        // message from every app would be announced as an incoming call.
-        val anyAppCall = prefs.mirrorAnyAppNotifications &&
-            !isSystemNotification(pkg) && looksLikeCall(title, text)
-        val isCall = structuralCall || selectedCall || anyAppCall
-        if (isCall) {
-            // Phone dialer calls follow the phone-calls toggle; VoIP/app calls
-            // (WhatsApp, Telegram, …) are mirrored when phone calls are enabled,
-            // since the cluster shows "who is calling" regardless of transport.
-            if (prefs.mirrorPhoneCalls) {
-                postCall(n.key, pkg, extras, title, text)
-            }
-            return
-        }
+        val kind = NotificationClassifier.classify(
+            NotificationFacts(
+                pkg = pkg,
+                ownPackage = packageName,
+                category = category,
+                channelId = n.notification?.channelId,
+                ongoing = ongoing,
+                title = title,
+                text = text,
+                bigText = bigText,
+                distanceMeters = distance,
+                hasNavExtras = hasNavExtras,
+                hasIncomingCallExtras =
+                    extras.containsKey("android.telecom.extra.INCOMING_CALL_EXTRAS") ||
+                        extras.containsKey("android.telecom.extra.INCOMING_CALL_ADDRESS"),
+                hasMessagingStyle = extractMessagingStyle(extras) != null,
+            ),
+            MirrorPolicy(
+                mapsPackages = allowedPackages(),
+                callPackages = prefs.extraCallPackages,
+                messagePackages = prefs.extraMessagePackages,
+                mirrorAnyAppNotifications = prefs.mirrorAnyAppNotifications,
+                mirrorPhoneCalls = prefs.mirrorPhoneCalls,
+                mirrorMessages = prefs.mirrorMessages,
+            ),
+        )
 
-        val hasMessageStyle = extractMessagingStyle(extras) != null
-        val selectedMessage = pkg in prefs.extraMessagePackages
-        val anyAppMessage = prefs.mirrorAnyAppNotifications &&
-            !isSystemNotification(pkg) && !ongoing
-        val isMessage = hasMessageStyle || category == Notification.CATEGORY_MESSAGE ||
-            selectedMessage || anyAppMessage
-        if (isMessage && prefs.mirrorMessages) {
-            postMessage(n.key, pkg, extras, title)
+        when (kind) {
+            NotificationKind.NAVIGATION -> {
+                // Google Maps carries the turn direction as a drawn arrow in its
+                // large icon, not as readable text. Read it so the cluster gets a
+                // real pictogram instead of "GO". Text-keyword resolution still
+                // wins when the provider supplies an instruction.
+                // Render the icon only when text resolution found no pictogram:
+                // reading it on every post (Maps reposts every ~10 s) wasted
+                // main-thread bitmap work whenever the result was discarded.
+                val grid = if (pkg == GOOGLE_MAPS && parsed.pictogram == null) {
+                    runCatching { NavIconReader.read(applicationContext, n.notification?.getLargeIcon()) }
+                        .getOrNull()
+                } else null
+                val arrow = grid?.let { ArrowGridClassifier.classify(it) }
+                if (arrow != lastLoggedArrow) {
+                    lastLoggedArrow = arrow
+                    Log.i(TAG, "nav largeIcon ${NavIconReader.describe(grid)} -> $arrow")
+                }
+                postNav(pkg, parsed.copy(pictogram = parsed.pictogram ?: arrow), n.key)
+            }
+            NotificationKind.CALL -> postCall(n.key, pkg, extras, title, text)
+            NotificationKind.MESSAGE -> postMessage(n.key, pkg, extras, title)
+            NotificationKind.IGNORED -> Unit
         }
     }
 
@@ -291,22 +181,6 @@ class MapsNotificationListener : NotificationListenerService() {
             )
         }
     }.getOrDefault(false)
-
-    /** Never mirror the app's own or the system UI's notifications as messages. */
-    private fun isSystemNotification(pkg: String): Boolean =
-        pkg == packageName || pkg == "com.android.systemui" ||
-            pkg == "android" || pkg.startsWith("com.android.") ||
-            pkg == "com.samsung.android.app.routines" ||
-            pkg == "com.samsung.android.lool"
-
-    /** Call-shaped wording, for apps that do not set the telecom extras. */
-    private fun looksLikeCall(title: String, text: String): Boolean {
-        val s = "$title $text".lowercase()
-        return listOf(
-            "incoming call", "voice call", "video call", "is calling",
-            "calling...", "calling…", "ringing",
-        ).any { s.contains(it) }
-    }
 
     private fun postNav(pkg: String, parsed: ParsedNav, key: String) {
         // Maps reposts "Starting navigation…" with no distance mid-route.
@@ -691,38 +565,4 @@ class MapsNotificationListener : NotificationListenerService() {
             "com.immobiletrack",
         )
     }
-}
-/**
- * How many characters each cluster text line actually shows.
- *
- * The protocol's text payload is 17 bytes and the Jupiter app fills all 17, which
- * is where the original assumption came from. TVS's Ntorq 125 manual documents
- * what this cluster renders. The rider confirms the display is asymmetric:
- * **10 characters on line 1, 12 on line 2**. The manual's line-2 examples
- * corroborate the longer limit with two visible cuts:
- *
- * - `DISTANCE REMAINING` -> `DISTANCE REM`
- * - `STAY SAME ROAD` -> `STAY SAME RD`
- *
- * Sending 17 characters means the tail is clipped on both rows. Line 1 must be
- * capped at 10; line 2 at 12. See [RowChars].
- */
-object RowChars {
-    /** Ntorq physical line 1, confirmed by the rider. */
-    const val NTORQ_LINE_1 = 10
-
-    /** Ntorq physical line 2, confirmed by the rider and shown in TVS's manual. */
-    const val NTORQ_LINE_2 = 12
-
-    /** Longest Ntorq row, retained for the legacy single-row path. */
-    const val NTORQ = NTORQ_LINE_2
-
-    /**
-     * The Jupiter's row, kept for the Jupiter driver.
-     *
-     * The 17-byte payload is the frame shape both clusters accept; only the
-     * usable characters differ, so this changes how much text is *sent*, never
-     * how the frame is laid out.
-     */
-    const val JUPITER = 17
 }

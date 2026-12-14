@@ -23,6 +23,7 @@ import android.os.ParcelUuid
 import android.os.SystemClock
 import dev.tvsopen.log.Log
 import dev.tvsopen.protocol.FrameCodec
+import dev.tvsopen.protocol.FrameWriter
 import dev.tvsopen.protocol.Gatt
 import dev.tvsopen.protocol.GattConfig
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -78,7 +79,7 @@ data class BleFrame(val direction: Direction, val bytes: ByteArray, val atMillis
  * (`WRITE_TYPE_NO_RESPONSE`) and requests a 512-byte MTU on every petrol
  * model, so a full frame fits in one packet and no flow control is needed.
  */
-class ScooterBleService(private val context: Context) {
+class ScooterBleService(private val context: Context) : FrameWriter {
 
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -262,7 +263,7 @@ class ScooterBleService(private val context: Context) {
      * [ConnectionState] and the log, because a dropped frame is recoverable
      * and an exception in a caller coroutine is not.
      */
-    suspend fun write(bytes: ByteArray): Boolean = writeLock.withLock {
+    override suspend fun write(bytes: ByteArray): Boolean = writeLock.withLock {
         // CONNECTED is published at GATT connect, but writeChar is only set
         // after MTU + service discovery. Frames sent from the CONNECTED branch
         // — the rider-name greeting, the first keepalive, the first nav step —

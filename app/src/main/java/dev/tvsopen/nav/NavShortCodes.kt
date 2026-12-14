@@ -10,6 +10,8 @@
 
 package dev.tvsopen.nav
 
+import dev.tvsopen.protocol.PictogramId
+
 object NavShortCodes {
 
     private val HTML_TAG = Regex("<[^>]+>")
@@ -28,12 +30,20 @@ object NavShortCodes {
         "NORTH" to "N", "EAST" to "E", "WEST" to "W",
     )
 
+    // Compiled once. fitStreet runs on every bridge send (each 1.5 s), and
+    // building these 23 patterns per call was pure garbage. Same pattern
+    // strings, same flag, same order as the loop that used to build them.
+    private val NOT_ALNUM_OR_SPACE = Regex("[^A-Za-z0-9 ]")
+    private val ROAD_SHORT_RULES: List<Pair<Regex, String>> = ROAD_SHORT.map { (long, short) ->
+        Regex("\\b$long\\b", RegexOption.IGNORE_CASE) to short
+    }
+
     /** Shorten a place name to [max] characters, preserving the input case. */
     fun fitStreet(text: String, max: Int): String {
-        var s = text.replace(Regex("[^A-Za-z0-9 ]"), " ")
+        var s = text.replace(NOT_ALNUM_OR_SPACE, " ")
             .replace(SPACES, " ").trim()
-        for ((long, short) in ROAD_SHORT) {
-            s = s.replace(Regex("\\b$long\\b", RegexOption.IGNORE_CASE), short)
+        for ((re, short) in ROAD_SHORT_RULES) {
+            s = s.replace(re, short)
         }
         // Do not initialise proper nouns: line 2 is a rolling window, so a
         // long name is read over successive sends. Turning "Example Road"
@@ -210,51 +220,97 @@ object NavShortCodes {
     // sanitiser keeps (letters, space, +-<>^), because anything else folds to
     // a space on the wire and the arrow would vanish.
     fun asciiArrow(pictogram: Int?): String = when (pictogram) {
-        1 -> "<<"
-        0, 11, 13, 15, 17, 19, 22, 23 -> "<-"
-        2 -> "<"
-        4 -> ">>"
-        3, 12, 14, 16, 18, 20, 24, 25 -> "->"
-        5 -> ">"
-        6, 41 -> "U"
-        7, 10, 21, 35 -> "^"
-        9, 34 -> "X"
+        PictogramId.SHARP_LEFT -> "<<"
+        PictogramId.TURN_LEFT,
+        PictogramId.TAKE_NEXT_LEFT,
+        PictogramId.LEFT_AT_JUNCTION,
+        PictogramId.LEFT_AT_FORK,
+        PictogramId.SHARP_LEFT_AT_JUNCTION,
+        PictogramId.TAKE_LEFT_AT_JUNCTION,
+        PictogramId.CONTINUE_LEFT,
+        PictogramId.LEFT_AFTER_RIGHT_CURVE -> "<-"
+        PictogramId.SLIGHT_LEFT -> "<"
+        PictogramId.SHARP_RIGHT -> ">>"
+        PictogramId.TURN_RIGHT,
+        PictogramId.TAKE_NEXT_RIGHT,
+        PictogramId.RIGHT_AT_JUNCTION,
+        PictogramId.RIGHT_AT_FORK,
+        PictogramId.SHARP_RIGHT_AT_JUNCTION,
+        PictogramId.TAKE_RIGHT_AT_JUNCTION,
+        PictogramId.CONTINUE_RIGHT,
+        PictogramId.RIGHT_AFTER_LEFT_CURVE -> "->"
+        PictogramId.SLIGHT_RIGHT -> ">"
+        PictogramId.U_TURN, PictogramId.U_TURN_LEGACY -> "U"
+        PictogramId.CONTINUE_STRAIGHT,
+        PictogramId.ENTER_HIGHWAY,
+        PictogramId.CONTINUE_STRAIGHT_21,
+        PictogramId.ENTER_HIGHWAY_35 -> "^"
+        PictogramId.EXIT_HIGHWAY, PictogramId.EXIT_HIGHWAY_34 -> "X"
         // Compass bearings are directions, not "straight on". All eight used
         // to render as ^, so head south and head west looked like head north.
-        50 -> "^"     // north
-        51 -> "^>"    // northeast
-        52 -> ">>"    // east
-        53 -> "v>"    // southeast
-        54 -> "vv"    // south
-        55 -> "v<"    // southwest
-        56 -> "<<"    // west
-        57 -> "^<"    // northwest
-        65, 66, 67, 68, 69, 70, 71 -> "O"
+        PictogramId.HEAD_NORTH -> "^"     // north
+        PictogramId.HEAD_NORTHEAST -> "^>"    // northeast
+        PictogramId.HEAD_EAST -> ">>"    // east
+        PictogramId.HEAD_SOUTHEAST -> "v>"    // southeast
+        PictogramId.HEAD_SOUTH -> "vv"    // south
+        PictogramId.HEAD_SOUTHWEST -> "v<"    // southwest
+        PictogramId.HEAD_WEST -> "<<"    // west
+        PictogramId.HEAD_NORTHWEST -> "^<"    // northwest
+        PictogramId.ROUNDABOUT_EXIT_45,
+        PictogramId.ROUNDABOUT_EXIT_90,
+        PictogramId.ROUNDABOUT_EXIT_135,
+        PictogramId.ROUNDABOUT_EXIT_180,
+        PictogramId.ROUNDABOUT_EXIT_225,
+        PictogramId.ROUNDABOUT_EXIT_270,
+        PictogramId.ROUNDABOUT_EXIT_315 -> "O"
         else -> ""
     }
 
     // Unicode arrow for the phone UI, where the full glyph set renders.
     fun uiArrow(pictogram: Int?): String = when (pictogram) {
-        1 -> "\u293C"
-        0, 11, 13, 15, 17, 19, 22, 23 -> "\u2190"
-        2 -> "\u21B0"
-        4 -> "\u21C9"   // sharp right (was an up arrow)
-        3, 12, 14, 16, 18, 20, 24, 25 -> "\u2192"
-        5 -> "\u21B1"
-        6, 41 -> "\u21A9"
-        7, 10, 21, 35 -> "\u2191"
-        9, 34 -> "\u2197"
-        50 -> "\u2191"
-        51 -> "\u2197"
-        52 -> "\u2192"
-        53 -> "\u2198"
-        54 -> "\u2193"
-        55 -> "\u2199"
-        56 -> "\u2190"
-        57 -> "\u2196"
-        65, 66, 67, 68, 69, 70, 71 -> "\u21BB"
-        8 -> "\u25CF"
-        36, 37 -> "\u26F4"
+        PictogramId.SHARP_LEFT -> "\u293C"
+        PictogramId.TURN_LEFT,
+        PictogramId.TAKE_NEXT_LEFT,
+        PictogramId.LEFT_AT_JUNCTION,
+        PictogramId.LEFT_AT_FORK,
+        PictogramId.SHARP_LEFT_AT_JUNCTION,
+        PictogramId.TAKE_LEFT_AT_JUNCTION,
+        PictogramId.CONTINUE_LEFT,
+        PictogramId.LEFT_AFTER_RIGHT_CURVE -> "\u2190"
+        PictogramId.SLIGHT_LEFT -> "\u21B0"
+        PictogramId.SHARP_RIGHT -> "\u21C9"   // sharp right (was an up arrow)
+        PictogramId.TURN_RIGHT,
+        PictogramId.TAKE_NEXT_RIGHT,
+        PictogramId.RIGHT_AT_JUNCTION,
+        PictogramId.RIGHT_AT_FORK,
+        PictogramId.SHARP_RIGHT_AT_JUNCTION,
+        PictogramId.TAKE_RIGHT_AT_JUNCTION,
+        PictogramId.CONTINUE_RIGHT,
+        PictogramId.RIGHT_AFTER_LEFT_CURVE -> "\u2192"
+        PictogramId.SLIGHT_RIGHT -> "\u21B1"
+        PictogramId.U_TURN, PictogramId.U_TURN_LEGACY -> "\u21A9"
+        PictogramId.CONTINUE_STRAIGHT,
+        PictogramId.ENTER_HIGHWAY,
+        PictogramId.CONTINUE_STRAIGHT_21,
+        PictogramId.ENTER_HIGHWAY_35 -> "\u2191"
+        PictogramId.EXIT_HIGHWAY, PictogramId.EXIT_HIGHWAY_34 -> "\u2197"
+        PictogramId.HEAD_NORTH -> "\u2191"
+        PictogramId.HEAD_NORTHEAST -> "\u2197"
+        PictogramId.HEAD_EAST -> "\u2192"
+        PictogramId.HEAD_SOUTHEAST -> "\u2198"
+        PictogramId.HEAD_SOUTH -> "\u2193"
+        PictogramId.HEAD_SOUTHWEST -> "\u2199"
+        PictogramId.HEAD_WEST -> "\u2190"
+        PictogramId.HEAD_NORTHWEST -> "\u2196"
+        PictogramId.ROUNDABOUT_EXIT_45,
+        PictogramId.ROUNDABOUT_EXIT_90,
+        PictogramId.ROUNDABOUT_EXIT_135,
+        PictogramId.ROUNDABOUT_EXIT_180,
+        PictogramId.ROUNDABOUT_EXIT_225,
+        PictogramId.ROUNDABOUT_EXIT_270,
+        PictogramId.ROUNDABOUT_EXIT_315 -> "\u21BB"
+        PictogramId.DESTINATION -> "\u25CF"
+        PictogramId.TAKE_FERRY, PictogramId.LEAVE_FERRY -> "\u26F4"
         else -> ""
     }
 }

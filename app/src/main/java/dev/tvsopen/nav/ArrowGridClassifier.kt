@@ -1,5 +1,6 @@
 package dev.tvsopen.nav
 
+import dev.tvsopen.protocol.PictogramId
 import dev.tvsopen.protocol.Pictograms
 
 /**
@@ -18,14 +19,6 @@ import dev.tvsopen.protocol.Pictograms
  */
 internal object ArrowGridClassifier {
     const val SIZE = 16
-
-    // Official cluster ids from Pictograms.ALL.
-    private const val TURN_LEFT = 0
-    private const val SHARP_LEFT = 1
-    private const val SLIGHT_LEFT = 2
-    private const val TURN_RIGHT = 3
-    private const val SHARP_RIGHT = 4
-    private const val SLIGHT_RIGHT = 5
 
     /** Longest run of thin (shaft) cells along one axis. */
     private fun longestThinRun(counts: IntArray, from: Int, to: Int): Int {
@@ -107,13 +100,13 @@ internal object ArrowGridClassifier {
         if (dx == 0 && dy == 0) return Pictograms.STRAIGHT
 
         return when {
-            dx > 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy) * 2 -> TURN_RIGHT
-            dx < 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy) * 2 -> TURN_LEFT
-            dy < 0 && dx > 0 -> SLIGHT_RIGHT
-            dy < 0 && dx < 0 -> SLIGHT_LEFT
+            dx > 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy) * 2 -> PictogramId.TURN_RIGHT
+            dx < 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy) * 2 -> PictogramId.TURN_LEFT
+            dy < 0 && dx > 0 -> PictogramId.SLIGHT_RIGHT
+            dy < 0 && dx < 0 -> PictogramId.SLIGHT_LEFT
             dy < 0 -> Pictograms.STRAIGHT
-            dy > 0 && dx > 0 -> SHARP_RIGHT
-            dy > 0 && dx < 0 -> SHARP_LEFT
+            dy > 0 && dx > 0 -> PictogramId.SHARP_RIGHT
+            dy > 0 && dx < 0 -> PictogramId.SHARP_LEFT
             else -> Pictograms.STRAIGHT
         }
     }

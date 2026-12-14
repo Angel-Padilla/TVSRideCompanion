@@ -8,6 +8,7 @@
 
 package dev.tvsopen.nav.maps
 
+import dev.tvsopen.protocol.PictogramId
 import org.json.JSONObject
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -137,31 +138,31 @@ fun maneuverPictogramAndText(type: String, modifier: String, name: String): Pair
     val road = name.takeIf { it.isNotBlank() }
     fun onto(prefix: String) = if (road != null) "$prefix onto $road" else prefix
     return when (type) {
-        "depart" -> 7 to (if (road != null) "Head on $road" else "Head out")
-        "arrive" -> 8 to "Arrive at destination"
-        "roundabout", "rotary" -> 68 to onto("At the roundabout, take the exit")
+        "depart" -> PictogramId.CONTINUE_STRAIGHT to (if (road != null) "Head on $road" else "Head out")
+        "arrive" -> PictogramId.DESTINATION to "Arrive at destination"
+        "roundabout", "rotary" -> PictogramId.ROUNDABOUT_EXIT_180 to onto("At the roundabout, take the exit")
         "merge" -> when (modifier) {
-            "slight left", "left" -> 22 to onto("Merge left")
-            "slight right", "right" -> 24 to onto("Merge right")
-            else -> 7 to onto("Merge")
+            "slight left", "left" -> PictogramId.CONTINUE_LEFT to onto("Merge left")
+            "slight right", "right" -> PictogramId.CONTINUE_RIGHT to onto("Merge right")
+            else -> PictogramId.CONTINUE_STRAIGHT to onto("Merge")
         }
         "fork" -> when (modifier) {
-            "left", "slight left", "sharp left" -> 15 to onto("Keep left at the fork")
-            "right", "slight right", "sharp right" -> 16 to onto("Keep right at the fork")
-            else -> 7 to onto("Continue straight")
+            "left", "slight left", "sharp left" -> PictogramId.LEFT_AT_FORK to onto("Keep left at the fork")
+            "right", "slight right", "sharp right" -> PictogramId.RIGHT_AT_FORK to onto("Keep right at the fork")
+            else -> PictogramId.CONTINUE_STRAIGHT to onto("Continue straight")
         }
         "end of road" -> turnByModifier(modifier, road, endOfRoad = true)
-        "continue" -> 7 to (if (road != null) "Continue on $road" else "Continue straight")
-        "new name" -> 7 to (if (road != null) "Continue on $road" else "Continue straight")
+        "continue" -> PictogramId.CONTINUE_STRAIGHT to (if (road != null) "Continue on $road" else "Continue straight")
+        "new name" -> PictogramId.CONTINUE_STRAIGHT to (if (road != null) "Continue on $road" else "Continue straight")
         "off ramp" -> when (modifier) {
-            "left", "slight left" -> 0 to onto("Exit left")
-            "right", "slight right" -> 3 to onto("Exit right")
-            else -> 9 to onto("Exit")
+            "left", "slight left" -> PictogramId.TURN_LEFT to onto("Exit left")
+            "right", "slight right" -> PictogramId.TURN_RIGHT to onto("Exit right")
+            else -> PictogramId.EXIT_HIGHWAY to onto("Exit")
         }
         "on ramp" -> when (modifier) {
-            "left", "slight left" -> 22 to onto("Merge left")
-            "right", "slight right" -> 24 to onto("Merge right")
-            else -> 7 to onto("Merge")
+            "left", "slight left" -> PictogramId.CONTINUE_LEFT to onto("Merge left")
+            "right", "slight right" -> PictogramId.CONTINUE_RIGHT to onto("Merge right")
+            else -> PictogramId.CONTINUE_STRAIGHT to onto("Merge")
         }
         "turn" -> turnByModifier(modifier, road, endOfRoad = false)
         else -> turnByModifier(modifier, road, endOfRoad = false)
@@ -171,14 +172,18 @@ fun maneuverPictogramAndText(type: String, modifier: String, name: String): Pair
 private fun turnByModifier(modifier: String, road: String?, endOfRoad: Boolean): Pair<Int, String> {
     fun onto(prefix: String) = if (road != null) "$prefix onto $road" else prefix
     return when (modifier) {
-        "left" -> 0 to onto("Turn left")
-        "slight left" -> 2 to onto("Turn slight left")
-        "sharp left" -> 1 to onto("Turn sharp left")
-        "right" -> 3 to onto("Turn right")
-        "slight right" -> 5 to onto("Turn slight right")
-        "sharp right" -> 4 to onto("Turn sharp right")
-        "uturn" -> 6 to onto("Make a U-turn")
-        else -> 7 to if (endOfRoad) onto("Turn") else if (road != null) "Continue on $road" else "Continue straight"
+        "left" -> PictogramId.TURN_LEFT to onto("Turn left")
+        "slight left" -> PictogramId.SLIGHT_LEFT to onto("Turn slight left")
+        "sharp left" -> PictogramId.SHARP_LEFT to onto("Turn sharp left")
+        "right" -> PictogramId.TURN_RIGHT to onto("Turn right")
+        "slight right" -> PictogramId.SLIGHT_RIGHT to onto("Turn slight right")
+        "sharp right" -> PictogramId.SHARP_RIGHT to onto("Turn sharp right")
+        "uturn" -> PictogramId.U_TURN to onto("Make a U-turn")
+        else -> PictogramId.CONTINUE_STRAIGHT to when {
+            endOfRoad -> onto("Turn")
+            road != null -> "Continue on $road"
+            else -> "Continue straight"
+        }
     }
 }
 
@@ -313,7 +318,7 @@ fun progressAt(route: RouteData, alongM: Double): NavProgress {
             street = current.name,
             distanceMeters = remainingTotal.toInt().coerceAtLeast(0),
             etaMinutes = etaMin,
-            pictogram = 8,
+            pictogram = PictogramId.DESTINATION,
             remainingMeters = remainingTotal,
             alongM = alongM,
         )

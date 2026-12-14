@@ -37,8 +37,8 @@ data class ParsedNav(
     val pictogram: Int?,
 )
 
-// Notification classification lives in MapsNotificationListener, which owns the
-// listener lifecycle. The former classify() helpers were unused, read a
+// Notification classification lives in NotificationClassifier, called from
+// MapsNotificationListener. The former classify() helpers here were unused, read a
 // non-existent MessagingStyle key, and their nav branch would have reintroduced
 // the false positives the listener now guards against.
 
@@ -97,6 +97,12 @@ object NavParsing {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Remaining distance from a ProgressStyle notification, when no unit text exists. */
+    fun distanceFromProgress(progress: Int, progressMax: Int): Int {
+        if (progress < 0 || progressMax <= 0) return -1
+        return (progressMax - progress).coerceAtLeast(0)
+    }
+
     /**
      * Parse the four notification string fields.
      *
@@ -104,12 +110,6 @@ object NavParsing {
      * because Google Maps puts it there and nowhere else — searching only the
      * text meant `distanceMeters` stayed -1 for an entire journey.
      */
-    /** Remaining distance from a ProgressStyle notification, when no unit text exists. */
-    fun distanceFromProgress(progress: Int, progressMax: Int): Int {
-        if (progress < 0 || progressMax <= 0) return -1
-        return (progressMax - progress).coerceAtLeast(0)
-    }
-
     fun parse(
         title: String,
         text: String,
@@ -164,12 +164,6 @@ object NavParsing {
     }
 
     /**
-     * Duration first, then a wall-clock arrival time.
-     *
-     * The order matters: a notification carrying both is a duration, and
-     * reinterpreting "25 min" as a clock would be nonsense.
-     */
-    /**
      * [nowMinutes] has to be a parameter of the implementation rather than a
      * defaulted one on this signature: Kotlin only permits a default *after* a
      * `vararg` when it is passed by name, and the call site here is a spread of
@@ -177,6 +171,12 @@ object NavParsing {
      */
     fun extractEtaMinutes(vararg texts: String?): Int = extractEtaMinutesAt(nowMinutes(), *texts)
 
+    /**
+     * Duration first, then a wall-clock arrival time.
+     *
+     * The order matters: a notification carrying both is a duration, and
+     * reinterpreting "25 min" as a clock would be nonsense.
+     */
     fun extractEtaMinutesAt(nowMinutes: Int, vararg texts: String?): Int {
         for (t in texts) {
             if (t.isNullOrBlank()) continue
@@ -204,15 +204,6 @@ object NavParsing {
     }
 
     /**
-     * True when the string is nothing *but* a distance, e.g. `550 m`.
-     *
-     * Both ends are checked, and that is the point. `find` alone is not enough:
-     * in `"turn right in 550 m"` the match also ends at the final character, so
-     * an end-anchored test would classify a genuine instruction as a distance
-     * and discard the maneuver. Requiring index 0 as well is what separates
-     * them.
-     */
-    /**
      * True when [s] is a whole trip-metrics string (`2.32 km • 3 min •
      * 11:40 AM ETA`) rather than a street name: it starts with a digit and
      * carries both an ETA marker and a distance or duration unit. Street
@@ -226,6 +217,15 @@ object NavParsing {
         return DISTANCE_RE.containsMatchIn(t) || ETA_RE.containsMatchIn(t)
     }
 
+    /**
+     * True when the string is nothing *but* a distance, e.g. `550 m`.
+     *
+     * Both ends are checked, and that is the point. `find` alone is not enough:
+     * in `"turn right in 550 m"` the match also ends at the final character, so
+     * an end-anchored test would classify a genuine instruction as a distance
+     * and discard the maneuver. Requiring index 0 as well is what separates
+     * them.
+     */
     fun isDistanceOnly(s: String): Boolean {
         val t = s.trim()
         if (t.isEmpty()) return true
