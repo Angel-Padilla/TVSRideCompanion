@@ -7,12 +7,10 @@ Line numbers are as of commit `3c31429`.
 
 ## Bluetooth link
 
-- **Back-to-back writes do not wait for completion.** The write mutex in
-  `ScooterBleService.write` covers the `writeCharacteristic` call, not its
-  result; `onCharacteristicWrite` is not overridden. A second write issued
-  before the stack finishes the first returns busy, and the result is not
-  checked by `frames.forEach { transport.write(it) }` (`RideService.kt:593`).
-  Multi-frame caller ID probably loses every frame after the first.
+- **Back-to-back writes still do not wait for completion,** but a write the
+  stack reports busy is now retried (up to 5 times, 15 ms apart) instead of
+  dropped, and logged as `stack busy`. Against the simulator this recovered
+  every busy write seen; a real cluster has not been checked yet.
 - **Reconnect limit can be bypassed.** `reconnectAttempt` resets on `CONNECTED`
   (`RideService.kt:468`), which is published before service discovery
   (`ScooterBleService.kt:381`). A cluster that connects and then fails

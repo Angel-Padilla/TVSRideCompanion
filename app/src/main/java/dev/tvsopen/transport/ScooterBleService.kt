@@ -12,6 +12,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -307,33 +308,29 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         // Observed on the simulator link at 21:57: pings simply stopped.
         val wire = codec.toWire(bytes)
         val ok = withTimeoutOrNull(WRITE_TIMEOUT_MS) {
-            suspendCancellableCoroutine<Boolean> { cont ->
-                val result = try {
-                    // The 3-argument overload exists only on API 33+. Calling it on
-                    // an older phone throws NoSuchMethodError and takes the writer
-                    // down, so the legacy path sets the value and type on the
-                    // characteristic first — that is the only form API 26-32 has.
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        g.writeCharacteristic(
-                            ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
-                        ) == BluetoothGatt.GATT_SUCCESS
-                    } else {
-                        @Suppress("DEPRECATION")
-                        ch.value = wire
-                        @Suppress("DEPRECATION")
-                        ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                        @Suppress("DEPRECATION")
-                        g.writeCharacteristic(ch)
-                    }
-                } catch (e: SecurityException) {
-                    Log.e(TAG, "write refused: ${e.message}")
-                    false
-                }
-                // resumeWith, not resume: the `resume` extension on Continuation is
-                // ambiguous against CancellableContinuation's member here, and the
-                // inferred type leaks into `ok`.
-                cont.resumeWith(Result.success(result))
+            // A write without response returns "busy" while the stack still
+            // holds the previous one. That result used to be the frame's end:
+            // nothing retried it, and the drop warning had usually been spent
+            // already, so a frame written right after another (the second of
+            // two alerts, the tail of a multi-frame update) vanished without a
+            // trace. Seen against the ntorq-console simulator, 2026-12-15: a
+            // message-count frame written 1 ms after the previous one never
+            // arrived. Retry briefly instead; bytes and order are unchanged.
+            var outcome = attemptWrite(g, ch, wire)
+            var retries = 0
+            while (outcome == WriteOutcome.BUSY && retries < WRITE_BUSY_RETRIES) {
+                delay(WRITE_BUSY_BACKOFF_MS)
+                retries++
+                outcome = attemptWrite(g, ch, wire)
             }
+            if (retries > 0) {
+                Log.d(TAG, "stack busy; " + if (outcome == WriteOutcome.SENT) {
+                    "write sent after $retries retries"
+                } else {
+                    "write dropped after $retries retries"
+                })
+            }
+            outcome == WriteOutcome.SENT
         }
         if (ok == null) {
             // Timed out: the stack never answered. Fail the link loudly so
@@ -349,6 +346,45 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             emit(BleFrame(BleFrame.Direction.OUTBOUND, bytes, System.currentTimeMillis()))
         }
         ok
+    }
+
+    private enum class WriteOutcome { SENT, BUSY, FAILED }
+
+    /** One `writeCharacteristic` call. */
+    private suspend fun attemptWrite(
+        g: BluetoothGatt,
+        ch: BluetoothGattCharacteristic,
+        wire: ByteArray,
+    ): WriteOutcome = suspendCancellableCoroutine<WriteOutcome> { cont ->
+        val result = try {
+            // The 3-argument overload exists only on API 33+. Calling it on
+            // an older phone throws NoSuchMethodError and takes the writer
+            // down, so the legacy path sets the value and type on the
+            // characteristic first — that is the only form API 26-32 has.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                when (g.writeCharacteristic(ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)) {
+                    BluetoothGatt.GATT_SUCCESS -> WriteOutcome.SENT
+                    BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY -> WriteOutcome.BUSY
+                    else -> WriteOutcome.FAILED
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                ch.value = wire
+                @Suppress("DEPRECATION")
+                ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                // Before API 33 false is all there is, and busy is its usual
+                // cause; a genuine failure just costs the bounded retries.
+                @Suppress("DEPRECATION")
+                if (g.writeCharacteristic(ch)) WriteOutcome.SENT else WriteOutcome.BUSY
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "write refused: ${e.message}")
+            WriteOutcome.FAILED
+        }
+        // resumeWith, not resume: the `resume` extension on Continuation is
+        // ambiguous against CancellableContinuation's member here, and the
+        // inferred type leaks into `ok`.
+        cont.resumeWith(Result.success(result))
     }
 
     private fun emit(frame: BleFrame) {
@@ -700,6 +736,10 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
         /** A single GATT write may not hold the write lock longer than this. */
         private const val WRITE_TIMEOUT_MS = 3_000L
+
+        /** Retries of a write the stack reported busy, [WRITE_BUSY_BACKOFF_MS] apart. */
+        private const val WRITE_BUSY_RETRIES = 5
+        private const val WRITE_BUSY_BACKOFF_MS = 15L
 
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
