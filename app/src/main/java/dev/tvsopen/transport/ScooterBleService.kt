@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import dev.tvsopen.log.Log
+import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.Gatt
 import dev.tvsopen.protocol.GattConfig
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -87,6 +88,14 @@ class ScooterBleService(private val context: Context) {
 
     private val _lastFrameAt = MutableStateFlow(0L)
     val lastFrameAt: StateFlow<Long> = _lastFrameAt.asStateFlow()
+
+    /**
+     * The connected model's on-air transform. Applied here and nowhere else:
+     * [write] encodes what it sends and the notify callbacks decode what
+     * arrives, so [frames], the drivers and the log only ever see plain frames.
+     */
+    @Volatile
+    internal var codec: FrameCodec = FrameCodec.Plain
 
     private val writeLock = Mutex()
     // Written on the binder thread by the GATT callback and read on a coroutine
@@ -299,6 +308,7 @@ class ScooterBleService(private val context: Context) {
         // otherwise hold writeLock forever, wedging every later writer
         // (keepalive, nav, rider name) with no disconnect ever published.
         // Observed on the simulator link at 21:57: pings simply stopped.
+        val wire = codec.toWire(bytes)
         val ok = withTimeoutOrNull(WRITE_TIMEOUT_MS) {
             suspendCancellableCoroutine<Boolean> { cont ->
                 val result = try {
@@ -308,11 +318,11 @@ class ScooterBleService(private val context: Context) {
                     // characteristic first — that is the only form API 26-32 has.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         g.writeCharacteristic(
-                            ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
+                            ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
                         ) == BluetoothGatt.GATT_SUCCESS
                     } else {
                         @Suppress("DEPRECATION")
-                        ch.value = bytes
+                        ch.value = wire
                         @Suppress("DEPRECATION")
                         ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                         @Suppress("DEPRECATION")
@@ -475,7 +485,7 @@ class ScooterBleService(private val context: Context) {
             value: ByteArray,
         ) {
             if (g !== gatt) return
-            emit(BleFrame(BleFrame.Direction.INBOUND, value, System.currentTimeMillis()))
+            emit(BleFrame(BleFrame.Direction.INBOUND, codec.fromWire(value), System.currentTimeMillis()))
         }
 
         @Deprecated("Superseded by the ByteArray overload on API 33+")
@@ -487,7 +497,7 @@ class ScooterBleService(private val context: Context) {
             if (g !== gatt) return
             @Suppress("DEPRECATION")
             val v = characteristic.value ?: return
-            emit(BleFrame(BleFrame.Direction.INBOUND, v, System.currentTimeMillis()))
+            emit(BleFrame(BleFrame.Direction.INBOUND, codec.fromWire(v), System.currentTimeMillis()))
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {

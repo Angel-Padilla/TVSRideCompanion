@@ -93,6 +93,25 @@ interface ProtocolDriver {
     ): List<ByteArray> =
         buildCallerInfo(number, name, Command.CALL_RINGING)?.let { listOf(it) } ?: emptyList()
 
+    /**
+     * Frames that take navigation off the cluster at once when the route
+     * ends. Empty when the cluster only times the screen out itself.
+     */
+    fun buildNavEnd(): List<ByteArray> = emptyList()
+
+    /**
+     * Music screen frames for [music], or the "stopped" frames when null.
+     * Empty when this cluster has no music screen we can drive.
+     */
+    fun buildMusic(music: MusicInfo?): List<ByteArray> = emptyList()
+
+    /**
+     * Unread-notification counts. Null when the cluster shows message text
+     * instead, in which case [buildSms] is used.
+     */
+    fun buildSocialCounts(whatsappMessages: Int, whatsappChats: Int, facebook: Int, instagram: Int): ByteArray? =
+        null
+
     /** `0x50` pictogram-by-name frame. 21 bytes; Jupiter only. */
     fun buildPictogram(name: String): ByteArray? = null
 

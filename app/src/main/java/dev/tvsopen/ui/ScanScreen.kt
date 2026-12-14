@@ -458,6 +458,7 @@ private val CHOICES = listOf(
     // picker defaulted to the 150, so every connection named the wrong vehicle.
     VehicleModel.NTORQ_125_RACE,
     VehicleModel.NTORQ,
+    VehicleModel.NTORQ_150_TFT,
     VehicleModel.RAIDER_125,
     VehicleModel.RAIDER_180,
     VehicleModel.JUPITER_110,

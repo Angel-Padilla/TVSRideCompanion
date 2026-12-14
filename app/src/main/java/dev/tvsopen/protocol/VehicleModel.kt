@@ -27,6 +27,13 @@ enum class VehicleModel(
      */
     NTORQ_125_RACE("ntorq125race", "Ntorq 125 Race"),
     NTORQ("ntorq", "Ntorq 150 (SX)"),
+
+    /**
+     * Ntorq 150 with the 5-inch TFT cluster: vendor `U_577_PREMIUM`
+     * ("U577-Premium(TLE)"), vehicle id 38. Same frame tables as the Ntorq
+     * driver, but every frame is scrambled on the air; see [frameCodec].
+     */
+    NTORQ_150_TFT("ntorq150tft", "Ntorq 150 TFT"),
     JUPITER_110("jupiter110", "Jupiter 110"),
     JUPITER_125("jupiter125", "Jupiter 125"),
     APACHE_160("apache160", "Apache RTR 160"),
@@ -54,7 +61,12 @@ enum class VehicleModel(
      * superset, not a separate protocol. So the Ntorq driver serves Raider too.
      */
     fun sharesNtorqProtocol(): Boolean =
-        this == NTORQ || this == NTORQ_125_RACE || this == RAIDER_125 || this == RAIDER_180
+        this == NTORQ || this == NTORQ_125_RACE || this == NTORQ_150_TFT ||
+            this == RAIDER_125 || this == RAIDER_180
+
+    /** How this model's frames are transformed on the air. */
+    internal fun frameCodec(): FrameCodec =
+        if (this == NTORQ_150_TFT) FrameCodec.Ntorq150Tft else FrameCodec.Plain
 
     companion object {
         /** The rider's own bike. Every entry point must agree on this. */

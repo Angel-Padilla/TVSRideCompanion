@@ -11,6 +11,8 @@ import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.Field
+import dev.tvsopen.protocol.MusicInfo
+import dev.tvsopen.protocol.NtorqFrames
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.transport.ConnectionState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -352,7 +354,9 @@ object Session {
                 lastFrameAt = now,
             )
 
-            0x18 -> cur.copy(
+            // 0x16 carries these only on the Ntorq 150 TFT, whose cluster sends
+            // no 0x18; every other model has no 0x16 layout, so both stay null.
+            0x18, NtorqFrames.TFT_16.dataId -> cur.copy(
                 engineTempC = frame.field(Field.ENGINE_TEMPRATURE)?.toInt() ?: cur.engineTempC,
                 batteryVoltage = frame.field(Field.BATTERY_VOLTAGE)?.toInt() ?: cur.batteryVoltage,
                 lastFrameAt = now,
@@ -394,5 +398,14 @@ object Session {
     /** Clear the alert only if it was posted by [key]. */
     fun clearAlert(key: String) {
         if (_alert.value?.key == key) _alert.value = null
+    }
+
+    private val _music = MutableStateFlow<MusicInfo?>(null)
+
+    /** What the phone is playing, from the player's media notification. */
+    val music: StateFlow<MusicInfo?> = _music.asStateFlow()
+
+    fun onMusic(music: MusicInfo?) {
+        _music.value = music
     }
 }

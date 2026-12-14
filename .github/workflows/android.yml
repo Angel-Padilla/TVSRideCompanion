@@ -140,8 +140,8 @@ jobs:
       # a load-bearing one such as FOREGROUND_SERVICE_CONNECTED_DEVICE)
       # fails here instead of shipping unreviewed. The DYNAMIC_RECEIVER
       # entry comes from androidx.profileinstaller via aapt2. Caller-ID
-      # permissions stay deliberate; ANSWER_PHONE_CALLS / CALL_PHONE must
-      # stay absent (ungrantable outside the default dialer).
+      # permissions stay deliberate; ANSWER_PHONE_CALLS is for the
+      # cluster's call buttons, and CALL_PHONE stays absent.
       - name: Assert merged permission set is exactly as expected
         run: |
           set -euo pipefail
@@ -157,6 +157,7 @@ jobs:
           android.permission.ACCESS_COARSE_LOCATION
           android.permission.ACCESS_FINE_LOCATION
           android.permission.ACCESS_NETWORK_STATE
+          android.permission.ANSWER_PHONE_CALLS
           android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
           android.permission.BLUETOOTH
           android.permission.BLUETOOTH_ADMIN

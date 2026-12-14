@@ -182,6 +182,7 @@ class DriverPinTest {
             mapOf(
                 "NTORQ_125_RACE" to "NtorqDriver",
                 "NTORQ" to "NtorqDriver",
+                "NTORQ_150_TFT" to "NtorqDriver",
                 "JUPITER_110" to "JupiterDriver",
                 "JUPITER_125" to "JupiterDriver",
                 "APACHE_160" to "GenericDriver",
@@ -196,15 +197,15 @@ class DriverPinTest {
             kinds,
         )
         for (m in VehicleModel.entries) assertEquals(m, DriverRegistry.forModel(m).model)
-        assertEquals(6, registryList().size)
+        assertEquals(7, registryList().size)
     }
 
     @Test
-    fun `nucleus init twice leaves six drivers, not twelve`() {
+    fun `nucleus init twice leaves seven drivers, not fourteen`() {
         registryList().clear()
         Nucleus.init()
         Nucleus.init()
-        assertEquals(6, registryList().size)
+        assertEquals(7, registryList().size)
     }
 
     @Test
@@ -223,11 +224,11 @@ class DriverPinTest {
     // ---- driver constructors ---------------------------------------------
 
     @Test
-    fun `ntorq driver accepts the four ntorq-protocol models and refuses the rest`() {
+    fun `ntorq driver accepts the five ntorq-protocol models and refuses the rest`() {
         val accepted = VehicleModel.entries.filter {
             runCatching { NtorqDriver(it) }.isSuccess
         }.map { it.name }
-        assertEquals(listOf("NTORQ_125_RACE", "NTORQ", "RAIDER_125", "RAIDER_180"), accepted)
+        assertEquals(listOf("NTORQ_125_RACE", "NTORQ", "NTORQ_150_TFT", "RAIDER_125", "RAIDER_180"), accepted)
         assertEquals(VehicleModel.NTORQ, NtorqDriver().model)
     }
 
@@ -297,7 +298,7 @@ class DriverPinTest {
     fun `model ids and display names`() {
         assertEquals(
             listOf(
-                "ntorq125race|Ntorq 125 Race", "ntorq|Ntorq 150 (SX)",
+                "ntorq125race|Ntorq 125 Race", "ntorq|Ntorq 150 (SX)", "ntorq150tft|Ntorq 150 TFT",
                 "jupiter110|Jupiter 110", "jupiter125|Jupiter 125",
                 "apache160|Apache RTR 160", "apache180|Apache RTR 180",
                 "raider125|Raider 125", "raider180|Raider 180",

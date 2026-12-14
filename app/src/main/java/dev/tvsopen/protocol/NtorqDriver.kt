@@ -28,6 +28,9 @@ internal data class FieldSpec(
     /** Byte count; 1 unless the field is a multi-byte integer. */
     val length: Int = 1,
     val signed: Boolean = false,
+    /** Applied after assembly as `raw * scale + bias`; identity by default. */
+    val scale: Long = 1,
+    val bias: Long = 0,
 ) {
     fun read(buf: ByteArray): Long? {
         // A Long holds at most 8 bytes; longer specs assembled corruptly
@@ -50,7 +53,7 @@ internal data class FieldSpec(
             val signBit = 1L shl (length * 8 - 1)
             if (acc and signBit != 0L) acc -= (1L shl (length * 8))
         }
-        return acc
+        return acc * scale + bias
     }
 }
 
@@ -318,6 +321,80 @@ internal object NtorqFrames {
     )
 
     fun forDataId(id: Int): FrameLayout? = all.firstOrNull { it.dataId == id }
+
+    /**
+     * Ntorq 150 TFT speedometer frame: RPM sits in bytes 16..17, because byte
+     * 18 is this cluster's checksum. Read against the rider's cluster on
+     * 2026-12-14: `06 E6` = 1766 rpm at idle, matching the dash; the shared
+     * layout's 17..18 would read `E6 <checksum>`.
+     */
+    // Average speed (byte 7) and top speed (byte 9) are trip A's: 29 and 90
+    // matched the cluster's trip A page, not trip B (118 top) or the
+    // performance records (118 / 31). Byte 13 is the records' best 0-60 (61 =
+    // 6.1 s). Checked against the cluster 2026-12-14.
+    val SM1_TFT = SM1.copy(
+        fields = SM1.fields
+            // Trip F read bytes 14..16; byte 16 is RPM's high byte here, so it
+            // showed RPM/2560 as a lap distance. Bytes 14..15 were zero in every
+            // capture, so there is no trip F field on this cluster to read.
+            .filterNot { it.field == Field.TRIP_F_METER }
+            .map {
+                when (it.field) {
+                    Field.ENGINE_RPM -> it.copy(offset = 16)
+                    // Byte 12 is the call switch here: a cluster "reject"
+                    // during a ringing call read 2 (captured 2026-12-14),
+                    // the value the official app treats as reject.
+                    Field.LOCATION_TAG -> it.copy(field = Field.SWITCH_STATUS)
+                    else -> it
+                }
+            },
+    )
+
+    /**
+     * Ntorq 150 TFT `0x11`: bytes 4 and 7 are a constant `02` and `00` on this
+     * cluster, so reading them as service reminder and software version showed
+     * "service due" and firmware `0x0` on a bike that is not due and runs
+     * 01.15.01. Dropped until a capture shows what they mean.
+     */
+    val SM2_TFT = SM2.copy(
+        fields = SM2.fields.filterNot {
+            it.field == Field.SERVICE_REMINDER || it.field == Field.SOFTWARE_VERSION
+        },
+    )
+
+    /**
+     * Ntorq 150 TFT `0x16`, the only frame besides `0x10`/`0x11` that carries
+     * values on this cluster (it sends no `0x18`/`0x19`). Captured 2026-12-14:
+     *  - byte 8 rose 85 -> 109 as the engine warmed and fell back after it
+     *    stopped; read as raw - 40 °C, the vendor's temperature encoding on
+     *    the TI Ntorq path. The dash shows only C-H bars: none at raw 85
+     *    (engine not yet started), one at 109 and still one at 133. So the
+     *    byte is temperature; the degree scale is not yet confirmed.
+     *  - byte 11 read 12 with the engine off and 14 with it running: battery
+     *    volts, whole. Scaled by ten because the session stores tenths.
+     */
+    val TFT_16 = FrameLayout(
+        dataId = 0x16,
+        type = DataFrameType.SPEEDOMETER_DATA_5A_16_FRAME,
+        fields = listOf(
+            FieldSpec(Field.START_BYTE, 0),
+            FieldSpec(Field.DATA_ID, 1),
+            FieldSpec(Field.ENGINE_TEMPRATURE, 8, bias = -40),
+            FieldSpec(Field.BATTERY_VOLTAGE, 11, scale = 10),
+            FieldSpec(Field.END_BYTE, 19),
+        ),
+    )
+
+    private val allTft: List<FrameLayout> =
+        all.map {
+            when {
+                it === SM1 -> SM1_TFT
+                it === SM2 -> SM2_TFT
+                else -> it
+            }
+        } + TFT_16
+
+    fun forDataIdTft(id: Int): FrameLayout? = allTft.firstOrNull { it.dataId == id }
 }
 
 /**
@@ -359,9 +436,9 @@ class NtorqDriver(
         // (`BluetoothUtil.processMusicControlsUseBtData`); Jupiter's parse path
         // only logs it. Replaying those keys is therefore Ntorq-safe.
         musicKeys = true,
-        // The 0x10 byte-12 accept/reject values are UNVERIFIED on Ntorq, so the
-        // call switch stays off until a capture shows it.
-        callButtons = false,
+        // The 0x10 byte-12 accept/reject values are UNVERIFIED on the other
+        // Ntorqs. On the 150 TFT a captured reject read 2 in byte 12.
+        callButtons = model == VehicleModel.NTORQ_150_TFT,
     )
 
     override fun confidence() = mapOf(
@@ -390,8 +467,11 @@ class NtorqDriver(
     // It can still fall through to framing-only capture (the cluster's
     // 0x5B identity frame is real wire traffic), which exposes no
     // telemetry fields.
+    private val layoutFor: (Int) -> FrameLayout? =
+        if (model == VehicleModel.NTORQ_150_TFT) NtorqFrames::forDataIdTft else NtorqFrames::forDataId
+
     override fun decode(raw: ByteArray): DecodedFrame? =
-        decodeByLayout(raw, framingOnly, NtorqFrames::forDataId)
+        decodeByLayout(raw, framingOnly, layoutFor)
 
     /**
      * The keepalive, now carrying the clock.
@@ -408,7 +488,52 @@ class NtorqDriver(
 
     /** `0x5A 0x4E` — proven layout, see [PacketBuilder.navigationControl]. */
     override fun buildNavControl(nav: NavStep): ByteArray? =
-        PacketBuilder.navigationControl(nav)
+        PacketBuilder.navigationControl(nav).also {
+            // The official app marks navigation active with 0xFF in byte 11
+            // on the Ntorq 150 TFT (captured 2026-12-14: `5A 4E 00 15 00 32 00
+            // 46 50 00 01 FF ...`). The cluster ignored our `01`.
+            if (model == VehicleModel.NTORQ_150_TFT && nav.active) it[NAV_ACTIVE_INDEX] = TFT_NAV_ACTIVE
+        }
+
+    /**
+     * The Ntorq 150 TFT keeps the navigation screen up for ~30 s after the
+     * frames stop. The official app clears it at once with an inactive control
+     * frame and a blank text row (captured 2026-12-14:
+     * `5A 4E 00 00 00 00 00 00 00 00 01 00 … FF`, then `5B 4F` all zero).
+     */
+    /** Ntorq 150 TFT only: title, artist, then state, as the official app orders them. */
+    override fun buildMusic(music: MusicInfo?): List<ByteArray> = when {
+        model != VehicleModel.NTORQ_150_TFT -> emptyList()
+        music == null -> listOf(TftFrames.musicStopped())
+        else -> listOf(
+            TftFrames.musicText(TftFrames.TITLE, music.title),
+            TftFrames.musicText(TftFrames.ARTIST, music.artist),
+            TftFrames.musicState(
+                if (music.playing) TftFrames.PLAYING else TftFrames.PAUSED,
+                music.elapsedSec,
+                music.volume,
+                music.durationSec,
+            ),
+        )
+    }
+
+    /** Ntorq 150 TFT only: the cluster shows counts, not message text. */
+    override fun buildSocialCounts(whatsappMessages: Int, whatsappChats: Int, facebook: Int, instagram: Int) =
+        if (model == VehicleModel.NTORQ_150_TFT) {
+            TftFrames.socialCounts(whatsappMessages, whatsappChats, facebook, instagram)
+        } else {
+            null
+        }
+
+    override fun buildNavEnd(): List<ByteArray> =
+        if (model != VehicleModel.NTORQ_150_TFT) {
+            emptyList()
+        } else {
+            listOf(
+                PacketBuilder.navigationControl(NavStep(0, 0, 0, 0, "", rows = 1, active = false)),
+                PacketBuilder.navigationText(""),
+            )
+        }
 
     /** `0x5B 0x4F` — 17-character text row. */
     override fun buildNavText(nav: NavStep): ByteArray? =
@@ -450,3 +575,8 @@ class NtorqDriver(
     override fun buildChallengeResponse(challenge: ByteArray): ByteArray? =
         Challenge.buildResponse(challenge)
 }
+/** Byte of the `0x5A 0x4E` navigation control frame that flags navigation on. */
+private const val NAV_ACTIVE_INDEX = 11
+
+/** The Ntorq 150 TFT's "navigation on" value in that byte. */
+private const val TFT_NAV_ACTIVE: Byte = -1

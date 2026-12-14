@@ -71,13 +71,14 @@
          resolver. CI asserts the exact merged permission set, so a future
          addition here is a reviewed change, not a silent merge.
 
-         NOT requested: ANSWER_PHONE_CALLS and CALL_PHONE. Both are hard
-         restricted from Android 10 — only the app the user has set as the
-         default phone handler can ever hold them, and a third-party app asking
-         is denied instantly. Declaring them would mean shipping a permission
-         that can never be granted and a prompt that can only ever fail.
-         Answering a call from the cluster would first require becoming the
-         default dialer, which is a full InCallService and a different app. -->
+         NOT requested: CALL_PHONE; placing calls is not something the
+         cluster asks for.
+
+         ANSWER_PHONE_CALLS drives the cluster's accept/reject buttons through
+         TelecomManager. It was once left out as "only the default dialer can
+         hold it"; it is an ordinary runtime permission in the Phone group,
+         and declining it only drops back to the headset-hook fallback. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />

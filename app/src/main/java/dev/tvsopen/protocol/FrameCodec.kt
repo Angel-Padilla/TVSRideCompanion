@@ -1,0 +1,55 @@
+package dev.tvsopen.protocol
+
+/**
+ * How a model's frames are transformed on the air, applied once in the
+ * transport, so drivers, the session and the log all see plain frames.
+ */
+internal sealed interface FrameCodec {
+
+    /** Plain frame as built by a driver -> bytes written to the cluster. */
+    fun toWire(frame: ByteArray): ByteArray
+
+    /** Bytes notified by the cluster -> plain frame for the driver. */
+    fun fromWire(frame: ByteArray): ByteArray
+
+    /** Every model except the Ntorq 150 TFT: frames go out as built. */
+    data object Plain : FrameCodec {
+        override fun toWire(frame: ByteArray) = frame
+        override fun fromWire(frame: ByteArray) = frame
+    }
+
+    /**
+     * Ntorq 150 TFT (vendor `U_577_PREMIUM`, vehicle id 38): bytes 2..18 of
+     * every 20-byte frame are XORed with [KEY] in both directions; the start
+     * byte, data id and terminator are not.
+     *
+     * Vendor 8.14.3 `BluetoothUtil.decryptDataForNtorqU577` /
+     * `encryptDataU577Premium`, applied for this bike type only. Confirmed on
+     * the rider's cluster: every inbound frame unscrambled this way has a
+     * byte-18 checksum making bytes 0..18 sum to 0xFF (1,108 of 1,108 on
+     * 2026-12-14, 9,130 of 9,130 in the October captures). Outbound frames
+     * get no checksum: the vendor's Ntorq writes leave `isChecksumNeeded`
+     * at its default, false.
+     */
+    data object Ntorq150Tft : FrameCodec {
+        const val KEY = 0xEA
+        private const val FIRST = 2
+        private const val LAST = Wire.FRAME_SIZE - 2
+
+        override fun toWire(frame: ByteArray) = xor(frame)
+        override fun fromWire(frame: ByteArray) = xor(frame)
+
+        /** XOR is its own inverse. Frames of any other size pass through. */
+        private fun xor(frame: ByteArray): ByteArray {
+            if (frame.size != Wire.FRAME_SIZE) return frame
+            val out = frame.copyOf()
+            for (i in FIRST..LAST) out[i] = (out[i].toInt() xor KEY).toByte()
+            return out
+        }
+
+        /** True when an unscrambled inbound frame carries a valid checksum. */
+        fun checksumValid(plain: ByteArray): Boolean =
+            plain.size == Wire.FRAME_SIZE &&
+                ((0..LAST).sumOf { plain[it].toInt() } and Wire.BYTE_MASK) == Wire.END
+    }
+}

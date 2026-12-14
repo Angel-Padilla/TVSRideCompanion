@@ -197,6 +197,7 @@ class MainActivity : AppCompatActivity() {
         missing += Manifest.permission.READ_PHONE_STATE
         missing += Manifest.permission.READ_CONTACTS
         missing += Manifest.permission.READ_CALL_LOG
+        missing += Manifest.permission.ANSWER_PHONE_CALLS
 
         // Request CALL_PHONE only when it is declared (it is intentionally not:
         // Android restricts it to the default dialer). READ_PHONE_STATE,
@@ -696,6 +697,7 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.ANSWER_PHONE_CALLS,
         ).filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }

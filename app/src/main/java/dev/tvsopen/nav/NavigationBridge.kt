@@ -145,11 +145,19 @@ class NavigationBridge(
         // by design, but once both rows go out together there is no reason to
         // wait for it — so the two-row path holds the control cadence instead.
         var lastTwoRows = false
+        // True while the cluster may still be showing a step we sent, so the
+        // end-of-route frames go out once when the instruction clears.
+        var showing = false
 
         controlJob = scope.launch {
             _hud.update { it.copy(active = true, navigationDataId = navigationDataId) }
             while (isActive) {
                 val step = _hud.value.instruction
+                if (step == null && showing) {
+                    showing = false
+                    driver.buildNavEnd().forEach { ble.write(it) }
+                }
+                if (step != null && step.distanceMeters >= 0) showing = true
                 if (step != null) {
                     if (step.distanceMeters < 0) {
                         // "Starting navigation…" carries no distance. The

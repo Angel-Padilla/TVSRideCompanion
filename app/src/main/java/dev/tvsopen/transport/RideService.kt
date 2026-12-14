@@ -27,6 +27,7 @@ import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.Command
 import dev.tvsopen.protocol.DashState
 import dev.tvsopen.protocol.DriverRegistry
+import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.NtorqDriver
 import dev.tvsopen.protocol.OutboundId
 import dev.tvsopen.protocol.PacketBuilder
@@ -375,6 +376,10 @@ class RideService : android.app.Service() {
         } else {
             DriverRegistry.forModel(model)
         }
+        transport.codec = model.frameCodec()
+        if (transport.codec != FrameCodec.Plain) {
+            Log.i(TAG, "frames for ${model.displayName} are unscrambled in the transport")
+        }
         val b = NavigationBridge(transport, scope, driver)
         bridge = b
         this.driver = driver
@@ -542,8 +547,23 @@ class RideService : android.app.Service() {
                         sendAlert(drv, t, alert)
                     } else if (lastAlert?.kind == ClusterAlert.Kind.CALL) {
                         sendCallEnded(drv, t)
+                    } else if (lastAlert?.kind == ClusterAlert.Kind.MESSAGE) {
+                        clearSocialCounts(drv, t)
                     }
                     lastAlert = alert
+                }
+            }
+            launch {
+                var wasPlaying = false
+                Session.music.collect { music ->
+                    val t = ble ?: return@collect
+                    if (t.state.value != ConnectionState.CONNECTED) return@collect
+                    if (music == null && !wasPlaying) return@collect
+                    val frames = drv.buildMusic(music)
+                    if (frames.isEmpty()) return@collect
+                    wasPlaying = music != null
+                    Log.i(TAG, if (music == null) "cluster music stopped" else "cluster music: mirrored")
+                    frames.forEach { t.write(it) }
                 }
             }
             launch {
@@ -607,12 +627,29 @@ class RideService : android.app.Service() {
                 }
             }
             ClusterAlert.Kind.MESSAGE -> {
+                // Clusters that show counts, not text (the Ntorq 150 TFT).
+                if (driver.buildSocialCounts(0, 0, 0, 0) != null) {
+                    social.add(alert)
+                    Log.i(TAG, "cluster message alert: counts ${social.summary()}")
+                    social.frame(driver)?.let { transport.write(it) }
+                    return
+                }
                 val text = alert.title.take(17)
                 Log.i(TAG, "cluster message alert: mirrored")
                 val frame = driver.buildSms(text) ?: PacketBuilder.textRow(OutboundId.SMS, text)
                 transport.write(frame)
             }
         }
+    }
+
+    /** Unread counts for clusters that show them; see [SocialCounts]. */
+    private val social = SocialCounts()
+
+    private suspend fun clearSocialCounts(driver: ProtocolDriver, transport: ScooterBleService) {
+        if (social.isEmpty()) return
+        social.clear()
+        Log.i(TAG, "cluster message counts cleared")
+        social.frame(driver)?.let { transport.write(it) }
     }
 
     private suspend fun sendCallEnded(driver: ProtocolDriver, transport: ScooterBleService) {

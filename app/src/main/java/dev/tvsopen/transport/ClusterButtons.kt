@@ -13,8 +13,13 @@
 
 package dev.tvsopen.transport
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.os.Build
+import android.telecom.TelecomManager
 import android.view.KeyEvent
 import dev.tvsopen.log.Log
 
@@ -73,29 +78,27 @@ class MediaKeys(context: Context) {
  * Values, dex-verified: 1 accept, 2 reject, 3 reject with SMS, 4 voice assist.
  * The stock app edge-triggers answer/reject on 1 and 2 only.
  *
- * **This is best-effort by design.** Answering a call outright needs
- * `ANSWER_PHONE_CALLS`, which a third-party app can only hold by being the
- * default dialer — see the note in AndroidManifest.xml. So instead of
- * pretending, this dispatches a headset-hook key event, which is exactly the
- * button a wired headset exposes: the dialer answers on the first press and
- * ends on the next. It works on the phones that map that key, and it never
- * claims more than that.
+ * With `ANSWER_PHONE_CALLS` granted, accept and reject go through
+ * [TelecomManager]. Without it this falls back to a headset-hook key event,
+ * the button a wired headset exposes: the dialer answers on the first press
+ * and ends on the next, so on that path "reject" on a ringing call answers it.
  */
 class CallButtons(context: Context) {
 
-    private val audio: AudioManager? =
-        context.applicationContext.getSystemService(AudioManager::class.java)
+    private val app = context.applicationContext
+    private val audio: AudioManager? = app.getSystemService(AudioManager::class.java)
+    private val telecom: TelecomManager? = app.getSystemService(TelecomManager::class.java)
 
     fun handle(switchValue: Int): Boolean {
         val am = audio ?: return false
         return when (switchValue) {
             1 -> {
                 Log.i(TAG, "cluster call switch: accept")
-                hook(am)
+                telecomCall(accept = true) ?: hook(am)
             }
             2 -> {
                 Log.i(TAG, "cluster call switch: reject/end")
-                hook(am)
+                telecomCall(accept = false) ?: hook(am)
             }
             3 -> {
                 // Reject-with-SMS needs the dialer's own template; a headset
@@ -119,6 +122,31 @@ class CallButtons(context: Context) {
                 false
             }
         }
+    }
+
+    /**
+     * Answer or end the call through [TelecomManager], which needs
+     * `ANSWER_PHONE_CALLS` (API 28+ for ending). Null when that is not
+     * available, so the caller falls back to the headset hook.
+     */
+    // Both calls are deprecated from API 29 in favour of an InCallService,
+    // which only the default dialer can be; they still work for this.
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun telecomCall(accept: Boolean): Boolean? {
+        val tm = telecom
+        val usable = tm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            app.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        if (!usable) return null
+        return runCatching {
+            if (accept) {
+                tm!!.acceptRingingCall()
+                true
+            } else {
+                tm!!.endCall()
+            }
+        }.onFailure { Log.w(TAG, "telecom call control failed: ${it.message}") }
+            .getOrNull()
     }
 
     private fun hook(am: AudioManager): Boolean = runCatching {

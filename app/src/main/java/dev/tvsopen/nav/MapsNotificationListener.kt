@@ -2,12 +2,19 @@ package dev.tvsopen.nav
 
 import android.app.Notification
 import android.content.ComponentName
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
+import dev.tvsopen.protocol.MusicInfo
+import dev.tvsopen.protocol.TftFrames
 import dev.tvsopen.session.ClusterAlert
 import dev.tvsopen.session.Session
 import dev.tvsopen.transport.ConnectionState
@@ -171,6 +178,7 @@ class MapsNotificationListener : NotificationListenerService() {
         // connected there is nothing to mirror, and recording them for hours
         // would turn the log into a diary of unrelated personal notifications.
         if (Session.connection.value.state != ConnectionState.CONNECTED) return
+        if (mirrorMusic(n, extras)) return
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
@@ -447,9 +455,73 @@ class MapsNotificationListener : NotificationListenerService() {
         else -> pkg.substringAfterLast('.').replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 
+    /**
+     * A player's media notification becomes the cluster's music screen.
+     *
+     * Title and artist come from the notification (as the official app reads
+     * them); position, duration and play state from its media session. The
+     * Ntorq 150 TFT shows these; drivers without a music screen ignore them.
+     * Returns true when [n] was a media notification.
+     */
+    private fun mirrorMusic(n: StatusBarNotification, extras: Bundle): Boolean {
+        val media = isMediaNotification(
+            n.notification?.category,
+            extras.getString(Notification.EXTRA_TEMPLATE),
+        )
+        val token = if (media) extras.mediaSessionToken() else null
+        if (token == null) return false
+        runCatching { MediaController(this, token) }.getOrNull()?.let { publishMusic(n, extras, it) }
+        return true
+    }
+
+    private fun publishMusic(n: StatusBarNotification, extras: Bundle, controller: MediaController) {
+        val meta = controller.metadata
+        val playback = controller.playbackState
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (title.isBlank()) return
+        val audio = getSystemService(AudioManager::class.java)
+        val volume = audio?.let {
+            TftFrames.volumePercent(
+                it.getStreamVolume(AudioManager.STREAM_MUSIC),
+                it.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            )
+        } ?: 0
+        musicKey = n.key
+        // Track names stay out of the exported log, like message text.
+        Session.onMusic(
+            MusicInfo(
+                title = title.trim(),
+                artist = artist.trim(),
+                playing = playback?.state == PlaybackState.STATE_PLAYING,
+                elapsedSec = ((playback?.position ?: 0L) / MILLIS_PER_SECOND).toInt(),
+                durationSec = ((meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L) / MILLIS_PER_SECOND)
+                    .toInt(),
+                volume = volume,
+            ),
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Bundle.mediaSessionToken(): MediaSession.Token? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+        } else {
+            getParcelable(Notification.EXTRA_MEDIA_SESSION)
+        }
+
+    /** Key of the media notification that last fed [Session.music]. */
+    private var musicKey: String? = null
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val removed = sbn ?: return
         val key = removed.key
+        if (key == musicKey) {
+            musicKey = null
+            Session.onMusic(null)
+        }
         // Clear a call/message alert posted from this notification.
         Session.clearAlert(key)
 
@@ -547,6 +619,17 @@ class MapsNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val TAG = "MapsNavListener"
+        private const val MILLIS_PER_SECOND = 1000L
+
+        /**
+         * True for a music player's notification. A media session token alone
+         * is not enough: this phone's dialer attaches one to its incoming-call
+         * notification, and treating that as music swallowed the call alert
+         * (2026-12-14). Calls are never music.
+         */
+        internal fun isMediaNotification(category: String?, template: String?): Boolean =
+            category != Notification.CATEGORY_CALL &&
+                (category == Notification.CATEGORY_TRANSPORT || template.orEmpty().contains("MediaStyle"))
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
 
         /** Whether Android has actually bound the reader, not just granted access. */
