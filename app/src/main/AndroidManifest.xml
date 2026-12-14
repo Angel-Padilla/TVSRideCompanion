@@ -109,17 +109,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TVSRide">
 
-        <!-- configChanges: rotation must not recreate the activity. The
-             in-app navigation session (route, destination, following) lives
-             in Compose state; recreation used to silently drop it mid-ride
-             (dispose cleared the HUD and the route was gone). Compose
-             handles the resize itself; state that must survive process
-             death is already in savedInstanceState/prefs. -->
+        <!-- configChanges: rotation (and uiMode/density) must not recreate
+             the activity. The in-app navigation session (route,
+             destination, following) lives in Compose state; recreation
+             used to silently drop it mid-ride (dispose cleared the HUD
+             and the route was gone) — reproduced for uiMode with wm
+             relaunch/destroy/create logs and zero touch input (Discussion
+             #8). Compose handles these changes itself; state that must
+             survive process death is already in savedInstanceState/prefs. -->
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -4,6 +4,15 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.0.3 — 2026-12-14 (versionCode 50)
+
+- Dark-mode switch no longer ends in-app navigation: `uiMode` (and
+  `density`) added to MainActivity's handled config changes. Without
+  `uiMode`, a night-mode flip recreated the activity, wiping the
+  navigation session held in Compose state (route, destination,
+  banner) — reproduced on API 37 with activity relaunch logs and no
+  touch input (Discussion #8).
+
 ## v4.0.2 — 2026-12-14 (versionCode 49)
 
 - Privacy: the Home “Last Parked” card no longer shows the raw parked
