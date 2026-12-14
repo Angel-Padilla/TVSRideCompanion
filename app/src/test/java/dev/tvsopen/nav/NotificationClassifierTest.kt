@@ -33,6 +33,7 @@ class NotificationClassifierTest {
         hasNavExtras = false,
         hasIncomingCallExtras = false,
         hasMessagingStyle = false,
+        isGroupSummary = false,
     )
 
     /** First-launch settings: calls on, messages off, no extra packages. */
@@ -190,6 +191,26 @@ class NotificationClassifierTest {
     @Test
     fun `a messaging style is a message`() {
         assertEquals(MESSAGE, kind(plain.copy(hasMessagingStyle = true), messagesOn))
+    }
+
+    @Test
+    fun `a group summary is never a message, so one chat message is counted once`() {
+        // WhatsApp posts the message and a group summary for it, titled with
+        // the contact's name when only one chat is unread (seen on a phone,
+        // 2026-12-15). Counting both doubled the TFT's unread count.
+        val p = messagesOn.copy(messagePackages = setOf("com.whatsapp"))
+        val message = plain.copy(pkg = "com.whatsapp", category = "msg", hasMessagingStyle = true)
+        val summary = plain.copy(pkg = "com.whatsapp", isGroupSummary = true)
+        assertEquals(MESSAGE, kind(message, p))
+        assertEquals(IGNORED, kind(summary, p))
+        assertEquals(IGNORED, kind(summary.copy(category = "msg", hasMessagingStyle = true), p))
+        assertEquals(IGNORED, kind(plain.copy(isGroupSummary = true), anyApp))
+    }
+
+    @Test
+    fun `a group summary still counts as a call or navigation`() {
+        assertEquals(CALL, kind(plain.copy(category = "call", isGroupSummary = true)))
+        assertEquals(NAVIGATION, kind(plain.copy(pkg = "com.waze", isGroupSummary = true)))
     }
 
     @Test

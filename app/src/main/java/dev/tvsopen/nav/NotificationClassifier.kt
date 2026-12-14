@@ -28,6 +28,11 @@ internal data class NotificationFacts(
     val hasIncomingCallExtras: Boolean,
     /** The listener found a `MessagingStyle` in the extras. */
     val hasMessagingStyle: Boolean,
+    /**
+     * `Notification.FLAG_GROUP_SUMMARY`: the header an app posts over a group
+     * of notifications. It repeats its children, so it is not a message itself.
+     */
+    val isGroupSummary: Boolean = false,
 )
 
 /** The rider's mirroring settings, as read from `RidePrefs` for one decision. */
@@ -114,6 +119,11 @@ internal object NotificationClassifier {
     }
 
     private fun isMessage(n: NotificationFacts, policy: MirrorPolicy): Boolean {
+        // WhatsApp posts each message twice: the chat notification and a
+        // group summary over it, titled with the contact's name when one chat
+        // is unread, so the title test in SocialCounts misses it. Mirroring
+        // both counted every message twice on the TFT.
+        if (n.isGroupSummary) return false
         val selectedMessage = n.pkg in policy.messagePackages
         val anyAppMessage = policy.mirrorAnyAppNotifications &&
             !isSystemNotification(n.pkg, n.ownPackage) && !n.ongoing

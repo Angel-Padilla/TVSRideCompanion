@@ -128,6 +128,7 @@ class MapsNotificationListener : NotificationListenerService() {
                     extras.containsKey("android.telecom.extra.INCOMING_CALL_EXTRAS") ||
                         extras.containsKey("android.telecom.extra.INCOMING_CALL_ADDRESS"),
                 hasMessagingStyle = extractMessagingStyle(extras) != null,
+                isGroupSummary = n.notification?.let { (it.flags and Notification.FLAG_GROUP_SUMMARY) != 0 } == true,
             ),
             MirrorPolicy(
                 mapsPackages = allowedPackages(),
