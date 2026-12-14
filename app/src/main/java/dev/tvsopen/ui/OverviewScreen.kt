@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,12 +130,12 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
         )
 
         Spacer(Modifier.height(20.dp))
-        SectionLabel("Fuel")
+        SectionLabel("Fuel", LabelGap)
         FuelGauge(telemetry.fuelBars)
         AlertNotices()
 
         Spacer(Modifier.height(20.dp))
-        SectionLabel("Distance Travelled")
+        SectionLabel("Distance Travelled", LabelGap)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DistanceStat(
@@ -155,7 +154,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
         }
 
         Spacer(Modifier.height(20.dp))
-        SectionLabel("Cluster telemetry")
+        SectionLabel("Cluster telemetry", LabelGap)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DistanceStat(
@@ -229,21 +228,8 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-/**
- * Eyebrow section label, per `DESIGN.md` (`badge-pill` / `caption-strong`:
- * small uppercase muted label). Text-only: on a dense telemetry screen a
- * filled pill behind every heading would be noise.
- */
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 10.dp),
-    )
-}
+/** Gap below each [SectionLabel] on this screen. */
+private val LabelGap = Modifier.padding(bottom = 10.dp)
 
 /** Alerts change rarely; keep their flows out of the telemetry-heavy screen. */
 @Composable

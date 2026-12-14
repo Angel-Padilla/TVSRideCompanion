@@ -5,12 +5,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Typography
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
@@ -110,13 +112,28 @@ val LocalTilePalette = staticCompositionLocalOf { LightTiles }
  * near-white tile. This pins both states to explicit tokens — blue track
  * when on, mid-grey track with a white thumb when off — chosen per canvas
  * by surface luminance so a theme-mode override still resolves correctly.
+ *
+ * Pass `onCheckedChange = null` when a parent row is the toggleable target
+ * (see `SettingSwitchRow`); the switch is then display-only.
  */
 @Composable
-fun AppSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+fun AppSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
+        // Material's Switch only reserves the 48 dp touch-target box when it
+        // is itself clickable. A display-only switch (null callback, the row
+        // owns the toggle) keeps the same box so its row does not shrink.
+        modifier = if (onCheckedChange == null) {
+            modifier.minimumInteractiveComponentSize()
+        } else {
+            modifier
+        },
         colors = SwitchDefaults.colors(
             checkedTrackColor = Color(0xFF0052FF),
             checkedThumbColor = Color.White,

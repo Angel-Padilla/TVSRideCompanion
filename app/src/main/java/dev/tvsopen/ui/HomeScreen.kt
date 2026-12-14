@@ -122,7 +122,7 @@ fun HomeScreen(
 
         if (shows(HomeCard.SHORTCUTS)) {
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Your scooter")
+            SectionLabel("Your scooter", LabelGap)
             // Card navigation rather than a value grid, mirroring the official
             // app's dashboard. Values live on the Overview tab.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -155,7 +155,7 @@ fun HomeScreen(
 
         if (shows(HomeCard.MIRROR_NAV) || shows(HomeCard.FIND_MY) || shows(HomeCard.PARKED)) {
             Spacer(Modifier.height(20.dp))
-            SectionLabel("While riding")
+            SectionLabel("While riding", LabelGap)
         }
         if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)
         if (shows(HomeCard.FIND_MY)) {
@@ -171,7 +171,7 @@ fun HomeScreen(
         // link is alive. The frame counter belongs in the Log tab, not here.
         if (shows(HomeCard.LINK)) {
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Link")
+            SectionLabel("Link", LabelGap)
             LinkCard()
         }
 
@@ -262,21 +262,8 @@ private fun ConnectCard(connected: Boolean, stateLabel: String, onClick: () -> U
     }
 }
 
-@Composable
-/**
- * Eyebrow section label, per `DESIGN.md` (`badge-pill` / `caption-strong`:
- * small uppercase muted label). Text-only: on a dense telemetry screen a
- * filled pill behind every heading would be noise.
- */
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 10.dp),
-    )
-}
+/** Gap below each [SectionLabel] on this screen. */
+private val LabelGap = Modifier.padding(bottom = 10.dp)
 
 @Composable
 private fun Header(connection: ConnectionSnapshot, connected: Boolean) {

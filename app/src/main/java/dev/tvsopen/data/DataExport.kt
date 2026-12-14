@@ -73,13 +73,31 @@ object DataExport {
     }
 
     /**
+     * Subdirectory of `cacheDir` that holds exports. It is the only directory
+     * the FileProvider exposes (`res/xml/file_paths.xml` must name the same
+     * path), so nothing else in the cache can be shared by URI.
+     */
+    const val EXPORT_DIR = "export"
+
+    /** MIME type of the exported document. */
+    const val MIME_TYPE = "application/json"
+
+    /** FileProvider authority, as declared in the manifest. */
+    fun fileProviderAuthority(packageName: String): String = "$packageName.fileprovider"
+
+    /** File name for an export taken at [at], e.g. `tvsride-export-20261214-093000.json`. */
+    fun fileName(at: Date): String =
+        "tvsride-export-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(at)}.json"
+
+    /**
      * Write the export to a file in the app's cache and return it, ready to
-     * share. The caller owns presenting the share/send intent.
+     * share. The caller owns presenting the share/send intent. Shared as a
+     * file rather than inline text: an intent extra travels through a Binder
+     * transaction, which fails outright once the document passes ~1 MB.
      */
     fun writeFile(context: Context): File {
-        val dir = File(context.cacheDir, "export").apply { mkdirs() }
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val file = File(dir, "tvsride-export-$stamp.json")
+        val dir = File(context.cacheDir, EXPORT_DIR).apply { mkdirs() }
+        val file = File(dir, fileName(Date()))
         file.writeText(buildJson(context))
         return file
     }

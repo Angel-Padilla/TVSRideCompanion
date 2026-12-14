@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  User-visible text of the More screen (dev.tvsopen.ui.more). Other screens
+  still carry their text inline. Nothing here is written to the log or sent
+  to the cluster; keep it that way, so a translation can never change a byte
+  on the wire.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Section headers -->
+    <string name="more_section_keep_alive">KEEP THE CONNECTION ALIVE</string>
+    <string name="more_section_appearance">APPEARANCE</string>
+    <string name="more_section_rides">RIDES</string>
+    <string name="more_section_your_data">YOUR DATA</string>
+    <string name="more_section_connection">CONNECTION</string>
+    <string name="more_section_permissions">PERMISSIONS</string>
+    <string name="more_section_testing">TESTING</string>
+    <string name="more_section_alerts">ALERTS</string>
+
+    <!-- Battery optimisation -->
+    <string name="more_doze_exempt">Battery optimisation: exempt</string>
+    <string name="more_doze_not_exempt">Battery optimisation: not exempt</string>
+    <string name="more_doze_body">Without this the phone sleeps mid-ride and the cluster drops the connection. It does not give the app network access — it only stops Android suspending it.</string>
+    <string name="more_doze_open_settings">Open battery settings</string>
+    <string name="more_resume_on_boot">Reconnect automatically after a reboot</string>
+
+    <!-- Rider name -->
+    <string name="more_rider_title">Console greeting</string>
+    <string name="more_rider_body">Shown by the cluster on ignition. Saving sends it at once when connected, otherwise on the next connection.</string>
+    <string name="more_rider_label">Rider name</string>
+    <string name="more_rider_counter">%1$d/17</string>
+    <string name="more_rider_save">Save</string>
+    <string name="more_rider_clear">Clear</string>
+    <string name="more_rider_default">Cluster shows HELLO RIDER</string>
+    <string name="more_rider_saved">Saved: %1$s — sent now if connected, else on next connection</string>
+
+    <!-- Rides -->
+    <!-- Kept byte-identical to the inline text it replaced ("1 rides"); a
+         proper <plurals> is a visible change and belongs in its own commit. -->
+    <string name="more_rides_summary" tools:ignore="PluralsCandidate">%1$d rides · %2$s km total</string>
+    <string name="more_rides_body">Recorded on this phone from the cluster\'s odometer. No account, no cloud.</string>
+    <string name="more_rides_empty">No rides yet. Connect to the scooter and ride.</string>
+    <string name="more_ride_distance">%1$s km</string>
+    <string name="more_ride_in_progress">In progress · %1$d min</string>
+    <string name="more_ride_minutes">%1$d min</string>
+
+    <!-- Data export -->
+    <string name="more_export_body">Export rides, settings and the last parked spot as JSON. Everything stays on your device unless you share it.</string>
+    <string name="more_export_button">Export &amp; share</string>
+    <string name="more_export_subject">TVSRide export</string>
+    <string name="more_export_chooser">Export data</string>
+
+    <!-- Connection -->
+    <string name="more_connection_state">State: %1$s</string>
+    <string name="more_connection_mac">MAC: %1$s</string>
+    <string name="more_connection_scan">Scan</string>
+    <string name="more_connection_disconnect">Disconnect</string>
+    <string name="more_auto_connect_title">Auto-connect near vehicle</string>
+    <string name="more_auto_connect_body">Android 12+: connect when the paired cluster becomes reachable, without opening the app.</string>
+
+    <!-- Permissions -->
+    <string name="more_notif_access_receiving">Notification access: granted and receiving</string>
+    <string name="more_notif_access_unbound">Notification access: granted, reader not bound</string>
+    <string name="more_notif_access_required">Notification access: required to read navigation, calls and messages</string>
+    <string name="more_notif_access_open">Open notification access</string>
+
+    <!-- Extra package cards and picker -->
+    <string name="more_extra_maps_title">Extra maps apps</string>
+    <string name="more_extra_maps_body">Turn-by-turn from these apps is mirrored too.</string>
+    <string name="more_extra_messages_title">Extra message apps</string>
+    <string name="more_extra_messages_body">Notifications from these apps are shown as messages.</string>
+    <string name="more_extra_calls_title">Extra call apps</string>
+    <string name="more_extra_calls_body">Incoming-call notifications from these apps are shown on the cluster.</string>
+    <string name="more_extra_added_list">Added: %1$s</string>
+    <string name="more_extra_manage">Manage</string>
+    <string name="more_picker_added">Added</string>
+    <string name="more_picker_none">None yet.</string>
+    <string name="more_picker_remove">Remove</string>
+    <string name="more_picker_installed">Installed apps</string>
+    <string name="more_picker_loading">Loading installed apps…</string>
+    <string name="more_picker_no_likely">No likely matches — type a package name below.</string>
+    <string name="more_picker_no_match">No installed app matches — add the package manually below.</string>
+    <string name="more_picker_first_matches" tools:ignore="PluralsCandidate">Showing the first %1$d matches.</string>
+    <string name="more_picker_add">Add</string>
+    <string name="more_picker_field">Filter apps / package name</string>
+    <string name="more_picker_error_empty">Type a package name first.</string>
+    <string name="more_picker_error_loading">Still loading installed apps — try again in a moment.</string>
+    <string name="more_picker_error_duplicate">Already added.</string>
+    <string name="more_picker_error_unknown">No installed app with package name %1$s.</string>
+    <string name="more_picker_done">Done</string>
+
+    <!-- Testing -->
+    <string name="more_keep_screen_on_title">Keep screen on</string>
+    <string name="more_keep_screen_on_body">For testing only. The screen stays awake while this app is open, which uses more battery.</string>
+    <string name="more_home_cards_title">Home screen cards</string>
+    <string name="more_home_cards_body">Choose which cards appear on Home. Only cards supported by %1$s can be enabled.</string>
+
+    <!-- Alerts -->
+    <string name="more_alert_calls_title">Phone &amp; app calls</string>
+    <string name="more_alert_calls_body">Show incoming calls (phone, WhatsApp, Telegram, etc.) on the cluster.</string>
+    <string name="more_alert_messages_title">Messages</string>
+    <string name="more_alert_messages_body">Show sender and app (WhatsApp, Telegram, SMS, etc.). Message text is never sent.</string>
+    <string name="more_alert_any_app_title">Mirror any app\'s notifications</string>
+    <string name="more_alert_any_app_body">Show any app\'s notification on the cluster as a message. System notifications are skipped; the Messages switch still applies.</string>
+    <string name="more_alert_sms_text_title">Show SMS text</string>
+    <string name="more_alert_sms_text_body">Put the message body on the cluster instead of just the sender and count. The text is sanitised and clipped to the cluster row; nothing leaves the phone.</string>
+    <string name="more_alert_call_type_title">Show call type</string>
+    <string name="more_alert_call_type_body">Prefix the caller with Missed or Out when the notification says so.</string>
+
+    <!-- About, brand, exit -->
+    <string name="more_about_title">How it works &amp; privacy</string>
+    <string name="more_about_summary">What the app can and cannot do, and where your data stays.</string>
+    <string name="more_about_read">Read</string>
+    <string name="more_about_ble">This app talks to your TVS instrument cluster over Bluetooth LE directly. There is no TVS account, no cloud and no telemetry upload.</string>
+    <string name="more_about_network">Network access is used only for in-app navigation (map tiles, place search and routing to fixed OpenStreetMap/OSRM hosts). Nothing is sent to TVS.</string>
+    <string name="more_about_names">Caller and sender names stay on your phone and are rendered as bytes on the cluster. Message text is off by default; when enabled it is clipped to the cluster row and never leaves the device.</string>
+    <string name="more_about_logs">Exported logs omit the cluster MAC, street names, call details and coordinates. The Ntorq shows 10 characters on line 1 and 12 on line 2. Caller ID and SMS display are not yet confirmed on real hardware.</string>
+    <string name="more_about_close">Close</string>
+    <string name="more_brand_name">TVSRide</string>
+    <string name="more_brand_tagline">No account. No TVS server. Network is for in-app maps only.</string>
+    <string name="more_exit_title">Exit app</string>
+    <string name="more_exit_body">Disconnect, stop the background service and close the app. Your settings and rides stay on the device for next launch.</string>
+    <string name="more_exit_button">Exit</string>
+</resources>

@@ -167,5 +167,19 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Shares the data export (More > Your data) as a file URI. Not
+             exported; the receiving app gets a one-off read grant. Exposes
+             only cacheDir/export (res/xml/file_paths.xml). Declares no
+             permission and adds none to the merged set. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

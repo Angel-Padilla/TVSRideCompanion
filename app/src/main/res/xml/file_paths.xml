@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider roots. Only the data-export directory of the cache is
+  shareable by URI (DataExport.EXPORT_DIR); keep this list that narrow.
+-->
+<paths>
+    <cache-path name="export" path="export/" />
+</paths>
