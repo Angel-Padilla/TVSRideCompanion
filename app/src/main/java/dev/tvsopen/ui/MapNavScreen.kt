@@ -1,7 +1,7 @@
 // In-app navigation: OpenStreetMap view + OSRM route + our own maneuver
 // engine feeding the same Session HUD the provider-notification path uses.
 // No Google account, no API key: tiles/search/routing hit the fixed public
-// OSM/OSRM/Nominatim hosts from dev.tvsopen.nav.maps.MapNetwork.
+// OSM/OSRM/Nominatim hosts from dev.tvsopen.nav.maps.NavRepository.
 //
 // Layout is deliberately overlay-based: the map is full-bleed and every
 // control floats over it (search pill, maneuver banner, primary action,
@@ -70,20 +70,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tvsopen.nav.NavShortCodes
 import dev.tvsopen.nav.maps.LatLon
+import dev.tvsopen.nav.maps.NAV_USER_AGENT
+import dev.tvsopen.nav.maps.NavRepository
 import dev.tvsopen.nav.maps.NavProgress
 import dev.tvsopen.nav.maps.PlaceResult
 import dev.tvsopen.nav.maps.RouteData
+import dev.tvsopen.nav.maps.UrlConnectionHttpGet
 import dev.tvsopen.nav.maps.VoiceGuide
-import dev.tvsopen.nav.maps.fetchRoutes
 import dev.tvsopen.nav.maps.progressAt
-import dev.tvsopen.nav.maps.searchPlaces
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.session.Session
 import dev.tvsopen.ui.theme.ThemeMode
 import dev.tvsopen.ui.theme.ThemePrefs
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -144,6 +144,7 @@ fun MapNavScreen(onClose: () -> Unit) {
     var offSinceMs by remember { mutableStateOf<Long?>(null) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     val voice = remember { VoiceGuide(ctx) }
+    val navRepo = remember { NavRepository(UrlConnectionHttpGet, NAV_USER_AGENT) }
 
     val darkTiles = when (ThemePrefs.mode) {
         ThemeMode.DARK -> true
@@ -309,9 +310,7 @@ fun MapNavScreen(onClose: () -> Unit) {
                     status = "Rerouting…"
                     scope.launch {
                         try {
-                            val rs = withContext(Dispatchers.IO) {
-                                fetchRoutes(at, dest, ctx.packageName)
-                            }
+                            val rs = navRepo.fetchRoutes(at, dest)
                             // The rider may have pressed Stop while the
                             // reroute was in flight; don't resurrect a route
                             // (or lie in the status line) they just stopped.
@@ -319,6 +318,8 @@ fun MapNavScreen(onClose: () -> Unit) {
                             routes = rs
                             routeIdx = 0
                             status = "Navigating to $destLabel"
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             status = "Reroute failed: ${e.message}"
                         }
@@ -337,9 +338,7 @@ fun MapNavScreen(onClose: () -> Unit) {
         status = "Searching…"
         scope.launch {
             try {
-                val hits = withContext(Dispatchers.IO) {
-                    searchPlaces(query, ctx.packageName)
-                }
+                val hits = navRepo.searchPlaces(query)
                 if (hits.isEmpty()) {
                     searchResults = emptyList()
                     status = "Place not found"
@@ -347,6 +346,8 @@ fun MapNavScreen(onClose: () -> Unit) {
                     searchResults = hits
                     status = "Tap a result"
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 status = "Search failed: ${e.message}"
             }
@@ -359,9 +360,7 @@ fun MapNavScreen(onClose: () -> Unit) {
         status = "Routing…"
         scope.launch {
             try {
-                val rs = withContext(Dispatchers.IO) {
-                    fetchRoutes(from, to, ctx.packageName)
-                }
+                val rs = navRepo.fetchRoutes(from, to)
                 routes = rs
                 routeIdx = 0
                 navigating = true
@@ -369,6 +368,8 @@ fun MapNavScreen(onClose: () -> Unit) {
                 userPanningRef[0] = 0
                 offSinceMs = null
                 status = "Navigating to $destLabel"
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 status = "Routing failed: ${e.message}"
             }

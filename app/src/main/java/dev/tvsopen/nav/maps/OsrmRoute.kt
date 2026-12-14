@@ -185,11 +185,19 @@ private fun turnByModifier(modifier: String, road: String?, endOfRoad: Boolean):
 /** Parse an OSRM response body (geojson + steps). Throws on bad input. */
 fun parseRouteJson(body: String): RouteData = parseRoutesJson(body).first()
 
-/** Parse every route in an OSRM response (alternatives included). */
+internal const val NO_ROUTES_MESSAGE = "no routes in response"
+
+/**
+ * Parse every route in an OSRM response (alternatives included). Never
+ * returns an empty list: throws [NavException.Osrm] when OSRM reports a
+ * `code` other than `Ok`, IllegalArgumentException or JSONException on
+ * any other unusable body.
+ */
 fun parseRoutesJson(body: String): List<RouteData> {
     val root = JSONObject(body)
-    val routes = root.optJSONArray("routes") ?: throw IllegalArgumentException("no routes in response")
-    if (routes.length() == 0) throw IllegalArgumentException("no routes in response")
+    osrmErrorOrNull(root)?.let { throw it }
+    val routes = root.optJSONArray("routes")
+    require(routes != null && routes.length() > 0) { NO_ROUTES_MESSAGE }
     return (0 until routes.length()).map { parseRouteObject(routes.getJSONObject(it)) }
 }
 

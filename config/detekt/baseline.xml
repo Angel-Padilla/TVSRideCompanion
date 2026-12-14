@@ -108,10 +108,10 @@
     <ID>MagicNumber:Logger.kt$Logger.Companion$4</ID>
     <ID>MagicNumber:MapNavScreen.kt$1000</ID>
     <ID>MagicNumber:MapNavScreen.kt$60_000L</ID>
-    <ID>MagicNumber:MapNetwork.kt$10_000</ID>
-    <ID>MagicNumber:MapNetwork.kt$15_000</ID>
-    <ID>MagicNumber:MapNetwork.kt$200</ID>
-    <ID>MagicNumber:MapNetwork.kt$299</ID>
+    <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$10_000</ID>
+    <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$15_000</ID>
+    <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$200</ID>
+    <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$299</ID>
     <ID>MagicNumber:MapsNotificationListener.kt$NavInstruction$1000</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$0xFF</ID>
     <ID>MagicNumber:NavIconReader.kt$NavIconReader$16</ID>
@@ -239,7 +239,6 @@
     <ID>MagicNumber:VoiceGuide.kt$350</ID>
     <ID>MagicNumber:VoiceGuide.kt$60</ID>
     <ID>MagicNumber:VoiceGuide.kt$VoiceGuide$60</ID>
-    <ID>MatchingDeclarationName:MapNetwork.kt$PlaceResult</ID>
     <ID>MatchingDeclarationName:NavAppPicker.kt$NavApp</ID>
     <ID>MaxLineLength:HomeScreen.kt$if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)</ID>
     <ID>MaxLineLength:MapsNotificationListener.kt$MapsNotificationListener$subtitle = if (label.isNotBlank() &amp;&amp; number.isNotBlank()) "$label · $number" else number.ifBlank { label }</ID>
@@ -278,7 +277,6 @@
     <ID>ReturnCount:LowFuelRule.kt$LowFuelRule$fun next(bars: Int?, maxBars: Int = 6): String?</ID>
     <ID>ReturnCount:MainActivity.kt$MainActivity$private fun isCompanionAssociated(address: String): Boolean</ID>
     <ID>ReturnCount:MainActivity.kt$MainActivity$private fun setUpCompanion(address: String, then: () -&gt; Unit = {}, force: Boolean = false)</ID>
-    <ID>ReturnCount:MapNetwork.kt$fun searchPlace(query: String, userAgent: String): PlaceResult?</ID>
     <ID>ReturnCount:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>ReturnCount:NavIconReader.kt$NavIconReader$fun read(context: Context, icon: Icon?, size: Int = ArrowGridClassifier.SIZE): IntArray?</ID>
     <ID>ReturnCount:NavParsing.kt$NavParsing$fun extractEtaMinutesAt(nowMinutes: Int, vararg texts: String?): Int</ID>
@@ -325,6 +323,5 @@
     <ID>UnusedParameter:NavShortCodes.kt$NavShortCodes$max: Int</ID>
     <ID>UnusedParameter:PacketBuilder.kt$PacketBuilder$state: Int = Command.CALL_RINGING</ID>
     <ID>UnusedPrivateMember:ProtocolTest.kt$ProtocolTest$private fun ByteArray.setLE(offset: Int, value: Int, length: Int)</ID>
-    <ID>UseRequire:OsrmRoute.kt$throw IllegalArgumentException("no routes in response")</ID>
   </CurrentIssues>
 </SmellBaseline>
