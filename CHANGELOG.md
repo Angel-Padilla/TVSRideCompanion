@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.0.2 — 2026-12-14 (versionCode 49)
+
+- Privacy: the Home “Last Parked” card no longer shows the raw parked
+  latitude/longitude on the main screen. It shows a neutral subtitle
+  instead (the ago/away info and tap-to-open behaviour are unchanged).
+
 ## v4.0.1 — 2026-12-14 (versionCode 48)
 
 - Boot/presence/sticky-started processes now register protocol drivers:

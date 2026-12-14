@@ -370,9 +370,15 @@ Verified end-to-end 2026-12-13 on the tablet against the laptop simulator:
   auto-connects to its remembered simulator MAC. Its upstream dbus-python
   transport does not register on modern BlueZ (RegisterService is gone;
   needs RegisterApplication + ObjectManager `GetManagedObjects` + working
-  mainloop dispatch) — a dbus-fast transport copy was used for the test.
-  A simulator pass proves the phone-side path (scan/connect/frames), not
-  cluster rendering.
+  mainloop dispatch). The working copy lives durably at **`~/ntorq-sim/`**
+  (not `/tmp` — a tmp cleanup once wiped it), and the dbus-fast transport
+  (`ntorq/gatt/fastserver.py`), the `tools/simrunner.py` asyncio runner and
+  the `music` console command (injects cluster MUSIC button frames) are
+  committed in the ntorq-console repo itself (main), so a fresh clone at
+  `~/ntorq-sim` is runnable as-is. Start it with
+  `setsid nohup python3 -u ~/ntorq-sim/tools/simrunner.py > /tmp/opencode/simrun2.log 2>&1 < /dev/null &`
+  and confirm `REGISTERED` in the log. A simulator pass proves the
+  phone-side path (scan/connect/frames), not cluster rendering.
 - **Mock ride**: GPX Mock Location (F-Droid `su.mya.mocklock`) replays a
   GPX track through the standard test providers, so Google Maps navigates
   for real. It must be selected as the mock-location app **and** allowed:

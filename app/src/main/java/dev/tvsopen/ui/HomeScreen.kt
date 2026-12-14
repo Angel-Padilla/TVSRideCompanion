@@ -397,7 +397,15 @@ private fun LastParkedCard(parked: ParkedInfo?, onClick: () -> Unit = {}) {
         background = LocalTilePalette.current.neutral,
         icon = Icons.Filled.Place,
         title = "Last Parked",
-        subtitle = parked?.label ?: "Not recorded on this device",
+        // Never the raw label: it is the parked lat,lon, and Home is the
+        // screen shown at a glance (and in screenshots). The trailing
+        // "Xm ago · Ym away" carries the useful information instead;
+        // tapping still opens the exact spot in the maps app.
+        subtitle = when {
+            parked == null -> "Not recorded on this device"
+            clickable -> "Tap to open in your maps app"
+            else -> "Saved when the link dropped"
+        },
         onClick = if (clickable) onClick else null,
         trailing = {
             Text(
