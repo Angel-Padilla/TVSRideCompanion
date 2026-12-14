@@ -8,6 +8,7 @@ plugins {
     // `kotlinCompilerExtensionVersion` string is rejected outright.
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.roborazzi)
 }
 
 /**
@@ -88,6 +89,19 @@ android {
     lint {
         baseline = file("lint-baseline.xml")
     }
+
+    // Robolectric screenshot tests need the merged resources and manifest.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+}
+
+// Reference images are committed, so a visual change shows up in review and a
+// verify run fails on any unintended one. See AGENTS.md, "Tests".
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }
 
 kotlin {
@@ -132,6 +146,28 @@ dependencies {
     testImplementation(libs.junit)
     // Real org.json for JVM tests (the android.jar stub throws).
     testImplementation(libs.org.json)
+
+    // JVM screenshot tests (app/src/test/java/dev/tvsopen/ui/screenshot):
+    // Robolectric renders the Compose screens natively, Roborazzi records and
+    // compares them against app/src/test/screenshots/. Test-only: none of this
+    // reaches debugRuntimeClasspath or the APK. ui-test-manifest is deliberately
+    // NOT a debugImplementation — the debug APK is the shipped one, and that
+    // artifact would merge an exported androidx ComponentActivity into it. The
+    // tests register that activity with Robolectric's package manager instead.
+    //
+    // Versions are held back on purpose. Roborazzi 1.61+ is compiled with
+    // Kotlin 2.3 (metadata 2.3.0), which the Kotlin 2.0.21 compiler cannot
+    // read; 1.60.0 is the newest it can. Robolectric 4.18.x fails every test
+    // on SDK 34 (NoClassDefFoundError: VirtualDeviceManager$VirtualDeviceListener
+    // during activity creation); 4.17 is the newest that works. Raise these
+    // together with Kotlin. The Gradle plugin version in settings.gradle.kts
+    // must match the Roborazzi libraries.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
 
     // Embedded OpenStreetMap view for in-app navigation (see
     // dev.tvsopen.nav.maps).

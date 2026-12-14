@@ -99,6 +99,13 @@ warning, passed every on-device smoke test, and was only findable by writing a
 test. The protocol layer is arithmetic on byte arrays, so anything that scales,
 truncates, or orders bytes belongs in `app/src/test/java/dev/tvsopen/protocol/`.
 
+**Screenshots** (Roborazzi + Robolectric, `app/src/test/java/dev/tvsopen/ui/screenshot/`):
+every screen, light and dark, at 1080x2400, disconnected. References are committed
+in `app/src/test/screenshots/`. `./gradlew :app:verifyRoborazziDebug` runs the whole
+suite and compares (CI runs this); `./gradlew :app:recordRoborazziDebug` rewrites
+the references. A deliberate visual change means re-recording and committing the
+new PNGs in the same commit; on a mismatch, diffs land in `app/build/outputs/roborazzi/`.
+
 ## Build: push, then take the APK from CI
 
 **There is no local build.** The rider asked for this — the machine is theirs and

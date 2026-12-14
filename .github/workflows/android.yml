@@ -120,9 +120,15 @@ jobs:
       # detekt and Android lint run first in the same invocation. Both have a
       # baseline of findings that predate them (config/detekt/baseline.xml,
       # app/lint-baseline.xml), so only a new finding fails the build.
-      - name: Static analysis, unit tests and build
-        run: ./gradlew :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      # verifyRoborazziDebug runs the whole unit-test suite (it drives
+      # testDebugUnitTest with roborazzi.test.verify=true), so the screenshot
+      # tests compare against app/src/test/screenshots/ and an unintended
+      # visual change fails the build. Diffs are uploaded below on failure.
+      - name: Static analysis, unit tests, screenshot verification and build
+        run: ./gradlew :app:detekt :app:lintDebug :app:verifyRoborazziDebug :app:assembleDebug --stacktrace
 
+      # On a screenshot mismatch, *_compare.png (reference | diff | actual)
+      # and *_actual.png land in app/build/outputs/roborazzi/.
       - name: Upload reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -131,6 +137,7 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+            app/build/outputs/roborazzi/
           if-no-files-found: ignore
 
       # The merged permission set is asserted EXACTLY. INTERNET is declared
