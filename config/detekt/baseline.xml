@@ -21,8 +21,8 @@
     <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$suspend fun write(bytes: ByteArray): Boolean</ID>
     <ID>CyclomaticComplexMethod:Session.kt$internal fun Telemetry.reduce( frame: DecodedFrame, fuelLowNibble: Boolean, nowMillis: Long, ): Telemetry</ID>
     <ID>CyclomaticComplexMethod:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
-    <ID>ForEachOnRange:Log.kt$Log$(2..FILE_KEEP) .map { File(source.parentFile, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
-    <ID>ForEachOnRange:Log.kt$Log$1..FILE_KEEP</ID>
+    <ID>ForEachOnRange:Logger.kt$Logger$(2..FILE_KEEP) .map { File(dir, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
+    <ID>ForEachOnRange:Logger.kt$Logger$1..FILE_KEEP</ID>
     <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivity</ID>
     <ID>LongMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
     <ID>LongMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
@@ -99,12 +99,13 @@
     <ID>MagicNumber:Keepalive.kt$Keepalive$7</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$8</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$9</ID>
-    <ID>MagicNumber:Log.kt$Log$0x5B</ID>
-    <ID>MagicNumber:Log.kt$Log$0xFF</ID>
-    <ID>MagicNumber:Log.kt$Log$19</ID>
-    <ID>MagicNumber:Log.kt$Log$3</ID>
-    <ID>MagicNumber:Log.kt$Log$31</ID>
-    <ID>MagicNumber:Log.kt$Log$4</ID>
+    <ID>MagicNumber:Logger.kt$Logger$0xFF</ID>
+    <ID>MagicNumber:Logger.kt$Logger$31</ID>
+    <ID>MagicNumber:Logger.kt$Logger.Companion$0x5B</ID>
+    <ID>MagicNumber:Logger.kt$Logger.Companion$0xFF</ID>
+    <ID>MagicNumber:Logger.kt$Logger.Companion$19</ID>
+    <ID>MagicNumber:Logger.kt$Logger.Companion$3</ID>
+    <ID>MagicNumber:Logger.kt$Logger.Companion$4</ID>
     <ID>MagicNumber:MapNavScreen.kt$1000</ID>
     <ID>MagicNumber:MapNavScreen.kt$60_000L</ID>
     <ID>MagicNumber:MapNetwork.kt$10_000</ID>
@@ -251,14 +252,12 @@
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:seventh|7th)\\s+exit\\b|\\b(?:seventh|7th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 71</ID>
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:sixth|6th)\\s+exit\\b|\\b(?:sixth|6th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 70</ID>
     <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:third|3rd)\\s+exit\\b|\\b(?:third|3rd)\\s+exit\\b.*\\broundabout\\b|\\btercera salida\\b", RegexOption.IGNORE_CASE) to 67</ID>
-    <ID>MemberNameEqualsClassName:Log.kt$Log$fun log(level: Level, tag: String, message: String, t: Throwable? = null)</ID>
     <ID>NewLineAtEndOfFile:BootReceiver.kt$dev.tvsopen.transport.BootReceiver.kt</ID>
     <ID>NewLineAtEndOfFile:ClusterButtons.kt$dev.tvsopen.transport.ClusterButtons.kt</ID>
     <ID>NewLineAtEndOfFile:FieldReadTest.kt$dev.tvsopen.protocol.FieldReadTest.kt</ID>
     <ID>NewLineAtEndOfFile:Handshake.kt$dev.tvsopen.protocol.Handshake.kt</ID>
     <ID>NewLineAtEndOfFile:JupiterFrameTest.kt$dev.tvsopen.protocol.JupiterFrameTest.kt</ID>
     <ID>NewLineAtEndOfFile:JupiterFrames.kt$dev.tvsopen.protocol.JupiterFrames.kt</ID>
-    <ID>NewLineAtEndOfFile:Log.kt$dev.tvsopen.log.Log.kt</ID>
     <ID>NewLineAtEndOfFile:Nucleus.kt$dev.tvsopen.Nucleus.kt</ID>
     <ID>NewLineAtEndOfFile:Pictogram.kt$dev.tvsopen.protocol.Pictogram.kt</ID>
     <ID>NewLineAtEndOfFile:ProtocolDriver.kt$dev.tvsopen.protocol.ProtocolDriver.kt</ID>
@@ -275,7 +274,7 @@
     <ID>ReturnCount:ClusterFrames.kt$ClusterFrames$private fun truncateUtf8(text: String, maxBytes: Int): ByteArray</ID>
     <ID>ReturnCount:Handshake.kt$Challenge$fun buildResponse( challengeFrame: ByteArray, key: ByteArray = HandshakeKey.OFFICIAL, ): ByteArray?</ID>
     <ID>ReturnCount:HomeScreen.kt$private fun openParkedLocation(context: android.content.Context, parked: ParkedInfo?): Boolean</ID>
-    <ID>ReturnCount:Log.kt$Log$internal fun maskPiiFrame(bytes: ByteArray): ByteArray</ID>
+    <ID>ReturnCount:Logger.kt$Logger.Companion$fun maskPiiFrame(bytes: ByteArray): ByteArray</ID>
     <ID>ReturnCount:LowFuelRule.kt$LowFuelRule$fun next(bars: Int?, maxBars: Int = 6): String?</ID>
     <ID>ReturnCount:MainActivity.kt$MainActivity$private fun isCompanionAssociated(address: String): Boolean</ID>
     <ID>ReturnCount:MainActivity.kt$MainActivity$private fun setUpCompanion(address: String, then: () -&gt; Unit = {}, force: Boolean = false)</ID>
@@ -309,11 +308,12 @@
     <ID>ReturnCount:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
     <ID>ReturnCount:VehiclePresenceService.kt$VehiclePresenceService$@Suppress("OVERRIDE_DEPRECATION") override fun onDeviceAppeared(address: String)</ID>
     <ID>SwallowedException:MapNavScreen.kt$e: SecurityException</ID>
-    <ID>TooGenericExceptionCaught:Log.kt$Log$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Logger.kt$Logger$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MapNavScreen.kt$e: Exception</ID>
     <ID>TooManyFunctions:ClusterFrames.kt$ClusterFrames</ID>
     <ID>TooManyFunctions:JupiterFrames.kt$JupiterDriver : ProtocolDriver</ID>
     <ID>TooManyFunctions:Log.kt$Log</ID>
+    <ID>TooManyFunctions:Logger.kt$Logger</ID>
     <ID>TooManyFunctions:MainActivity.kt$MainActivity : AppCompatActivity</ID>
     <ID>TooManyFunctions:MapsNotificationListener.kt$MapsNotificationListener : NotificationListenerService</ID>
     <ID>TooManyFunctions:NtorqDriver.kt$NtorqDriver : ProtocolDriver</ID>
