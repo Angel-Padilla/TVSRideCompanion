@@ -286,6 +286,9 @@ object Log {
             out = out.substringBefore("nav from ") + "nav from [REDACTED]"
         }
         val marker = when {
+            // Voice guidance used to log the full instruction (street
+            // names) after this prefix; older files still carry it.
+            "announce bucket" in out -> "announce bucket"
             "call from " in out -> "call from "
             "call alert:" in out -> "call alert:"
             "message alert:" in out -> "message alert:"

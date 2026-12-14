@@ -41,6 +41,17 @@ class LogMaskTest {
     }
 
     @Test
+    fun `export redaction covers voice announce lines in old files`() {
+        // Older builds logged the full spoken instruction (street names)
+        // after the announce prefix; exported bundles must not carry it.
+        val line = "00:18:32.877 I/VoiceGuide: announce bucket=350m at=347m: " +
+            "In 347 meters, Turn slight right onto Beach Road"
+        val redacted = Log.redact(line)
+        assertTrue("street leaked: $redacted", "Beach Road" !in redacted)
+        assertTrue("prefix kept: $redacted", redacted.contains("announce bucket"))
+    }
+
+    @Test
     fun `export redaction covers caller and navigation hex in old files`() {
         val line = "12:00:00.000 D/BLE: OUT 5B 43 45 78 61 6D 00 FF (20 bytes)"
         assertEquals(

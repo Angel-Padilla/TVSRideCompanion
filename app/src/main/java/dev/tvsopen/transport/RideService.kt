@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.tvsopen.session.ParkedInfo
 import java.util.Locale
+import dev.tvsopen.Nucleus
 import dev.tvsopen.R
 import dev.tvsopen.log.Log
 import dev.tvsopen.nav.MapsNotificationListener
@@ -121,6 +122,14 @@ class RideService : android.app.Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Drivers register in MainActivity.onCreate, but this service also
+        // starts with no activity at all — boot receiver, companion
+        // presence, sticky restart after process death. Without this the
+        // registry is empty in those processes and every model resolves
+        // to GenericDriver (connects, streams raw frames, decodes
+        // nothing). Registration dedupes by model, so the activity's own
+        // init() call stays harmless.
+        Nucleus.init()
         // Logs go to the app's own files so a crash can still be diagnosed.
         Log.enableFileSink(java.io.File(filesDir, "logs"))
         // Ride history must be available even when the service is started

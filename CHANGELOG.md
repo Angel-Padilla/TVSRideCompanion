@@ -4,6 +4,17 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.0.1 — 2026-12-14 (versionCode 48)
+
+- Boot/presence/sticky-started processes now register protocol drivers:
+  `Nucleus.init()` ran only in the activity, so a process started by the
+  boot receiver, companion presence or sticky restart resolved every
+  model to the generic driver — connected, but decoding nothing.
+  `RideService.onCreate` now registers too (idempotent).
+- Voice guidance no longer writes the spoken instruction (street
+  names) to the log, and exported logs redact announce lines left by
+  older builds.
+
 ## v4.0.0 — 2026-12-14 (versionCode 47)
 
 Major release: in-app navigation graduates, and the 0.3.x hardening

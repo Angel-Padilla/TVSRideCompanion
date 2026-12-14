@@ -44,7 +44,10 @@ class VoiceGuide(context: Context) {
         } else {
             p.instruction
         }
-        Log.i("VoiceGuide", "announce bucket=${bucket}m at=${p.distanceMeters}m: $text")
+        // No $text here: the instruction carries street names, and log
+        // lines are exportable. Bucket + distance are enough to verify
+        // announcement timing from an exported log.
+        Log.i("VoiceGuide", "announce bucket=${bucket}m at=${p.distanceMeters}m")
         if (ready) {
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "inapp-nav")
         }
