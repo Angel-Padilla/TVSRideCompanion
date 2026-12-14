@@ -53,6 +53,33 @@ data class Discovered(
     val guessedModel: VehicleModel,
 )
 
+/**
+ * Fold a new sighting of a device into what is already known about it.
+ *
+ * Keeps the strongest reading for display stability, always refreshes
+ * `lastSeenMillis`, and ORs the identity signals so a later packet without the
+ * name/UUID cannot downgrade an earlier packet that identified the device. The
+ * address is the existing entry's; a first sighting is taken as it is.
+ */
+internal fun mergeDiscovered(existing: Discovered?, incoming: Discovered): Discovered =
+    if (existing == null) {
+        incoming
+    } else {
+        existing.copy(
+            name = incoming.name ?: existing.name,
+            rssi = maxOf(existing.rssi, incoming.rssi),
+            isSmartXonnect = existing.isSmartXonnect || incoming.isSmartXonnect,
+            byServiceUuid = existing.byServiceUuid || incoming.byServiceUuid,
+            byName = existing.byName || incoming.byName,
+            lastSeenMillis = maxOf(existing.lastSeenMillis, incoming.lastSeenMillis),
+            guessedModel = if (existing.guessedModel != VehicleModel.UNKNOWN) {
+                existing.guessedModel
+            } else {
+                incoming.guessedModel
+            },
+        )
+    }
+
 data class ScanState(
     val scanning: Boolean = false,
 
@@ -87,9 +114,6 @@ class ScooterScanner(private val context: Context) {
 
     private val found = ConcurrentHashMap<String, Discovered>()
 
-    val isSupported: Boolean
-        get() = bluetoothManager?.adapter?.isEnabled == true
-
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = record(result)
 
@@ -107,12 +131,12 @@ class ScooterScanner(private val context: Context) {
             _state.update { it.copy(
                 scanning = false,
                 error = when (errorCode) {
-                    SCAN_FAILED_ALREADY_STARTED -> "A scan is already running"
-                    SCAN_FAILED_APPLICATION_REGISTRATION_FAILED ->
+                    ScanCallback.SCAN_FAILED_ALREADY_STARTED -> "A scan is already running"
+                    ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED ->
                         "The app could not be registered for scanning"
-                    SCAN_FAILED_FEATURE_UNSUPPORTED ->
+                    ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
                         "This device does not support BLE scanning"
-                    SCAN_FAILED_INTERNAL_ERROR -> "Bluetooth stack error — try again"
+                    ScanCallback.SCAN_FAILED_INTERNAL_ERROR -> "Bluetooth stack error — try again"
                     else -> "Scan failed (code $errorCode)"
                 },
             ) }
@@ -158,25 +182,7 @@ class ScooterScanner(private val context: Context) {
         // always refresh lastSeenMillis, and OR the identity signals so a
         // later packet without the name/UUID cannot downgrade an earlier
         // packet that identified the device.
-        found.compute(addr) { _, prev ->
-            if (prev == null) {
-                d
-            } else {
-                prev.copy(
-                    name = d.name ?: prev.name,
-                    rssi = maxOf(prev.rssi, d.rssi),
-                    isSmartXonnect = prev.isSmartXonnect || d.isSmartXonnect,
-                    byServiceUuid = prev.byServiceUuid || d.byServiceUuid,
-                    byName = prev.byName || d.byName,
-                    lastSeenMillis = maxOf(prev.lastSeenMillis, d.lastSeenMillis),
-                    guessedModel = if (prev.guessedModel != VehicleModel.UNKNOWN) {
-                        prev.guessedModel
-                    } else {
-                        d.guessedModel
-                    },
-                )
-            }
-        }
+        found.compute(addr) { _, prev -> mergeDiscovered(prev, d) }
         publish()
     }
 
@@ -296,11 +302,6 @@ class ScooterScanner(private val context: Context) {
         if (timeoutReached) Log.i(TAG, "scan timed out")
     }
 
-    fun clear() {
-        found.clear()
-        publish()
-    }
-
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val timeoutStop = Runnable { stop(timeoutReached = true) }
 
@@ -320,12 +321,5 @@ class ScooterScanner(private val context: Context) {
          * add a possibly-false one.
          */
         private val CLUSTER_NAME_RE = Regex("""\bTVS\s*BT""", RegexOption.IGNORE_CASE)
-
-        // Values from android.bluetooth.le.ScanCallback, inlined so the
-        // mapping stays next to the message it produces.
-        private const val SCAN_FAILED_ALREADY_STARTED = 1
-        private const val SCAN_FAILED_APPLICATION_REGISTRATION_FAILED = 2
-        private const val SCAN_FAILED_INTERNAL_ERROR = 3
-        private const val SCAN_FAILED_FEATURE_UNSUPPORTED = 4
     }
 }

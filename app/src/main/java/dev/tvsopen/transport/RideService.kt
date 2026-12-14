@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.tvsopen.session.ParkedInfo
@@ -26,11 +27,11 @@ import dev.tvsopen.nav.NavigationBridge
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.Command
 import dev.tvsopen.protocol.DashState
+import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.DriverRegistry
+import dev.tvsopen.protocol.Field
 import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.NtorqDriver
-import dev.tvsopen.protocol.OutboundId
-import dev.tvsopen.protocol.PacketBuilder
 import dev.tvsopen.protocol.ProtocolDriver
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.ClusterAlert
@@ -43,7 +44,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Keeps the BLE link and the HUD alive for as long as the session runs.
@@ -99,16 +99,16 @@ class RideService : android.app.Service() {
      * and then the link. The Doze exemption keeps the system from killing us;
      * this keeps us actually running. Partial, not full — the screen stays off.
      */
-    @Volatile private var linkWakeLock: android.os.PowerManager.WakeLock? = null
+    @Volatile private var linkWakeLock: PowerManager.WakeLock? = null
 
     /** True after a CONNECTED state, so a disconnect records where the scooter was left. */
     private var hadLiveLink = false
 
     private fun holdWakeLock() {
         if (linkWakeLock?.isHeld == true) return
-        val pm = getSystemService(android.os.PowerManager::class.java) ?: return
+        val pm = getSystemService(PowerManager::class.java) ?: return
         linkWakeLock = pm.newWakeLock(
-            android.os.PowerManager.PARTIAL_WAKE_LOCK, "TVSRide:link",
+            PowerManager.PARTIAL_WAKE_LOCK, "TVSRide:link",
         ).apply {
             setReferenceCounted(false)
             acquire()
@@ -129,7 +129,7 @@ class RideService : android.app.Service() {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0).versionName
         }.getOrDefault("unknown")
-        Log.i(TAG, "service created (sdk ${android.os.Build.VERSION.SDK_INT}, " +
+        Log.i(TAG, "service created (sdk ${Build.VERSION.SDK_INT}, " +
             "app $appVersion)")
 
         // A `connectedDevice` foreground service needs BLUETOOTH_CONNECT or
@@ -230,8 +230,7 @@ class RideService : android.app.Service() {
                 if (address.isNullOrBlank()) {
                     Log.w(TAG, "connect requested without an address; ignoring")
                 } else {
-                    val model = intent.getStringExtra(EXTRA_MODEL)
-                        ?.let { runCatching { VehicleModel.valueOf(it) }.getOrNull() }
+                    val model = vehicleModelOrNull(intent.getStringExtra(EXTRA_MODEL))
                         ?: VehicleModel.DEFAULT_MODEL
                     connect(address, model)
                 }
@@ -276,8 +275,7 @@ class RideService : android.app.Service() {
             Log.i(TAG, "sticky restart; not resuming (resume-on-boot is off)")
             return
         }
-        val model = prefs.lastModelId
-            ?.let { runCatching { VehicleModel.valueOf(it) }.getOrNull() }
+        val model = vehicleModelOrNull(prefs.lastModelId)
             ?: VehicleModel.DEFAULT_MODEL
         Log.i(TAG, "sticky restart; resuming $address")
         connect(address, model)
@@ -503,7 +501,7 @@ class RideService : android.app.Service() {
                                     DashState(
                                         timeMillis = System.currentTimeMillis(),
                                         batteryBars = batteryBars(),
-                                        signalBars = 4,
+                                        signalBars = PhoneStatus.SIGNAL_BARS,
                                     )
                                 }
                             }
@@ -569,8 +567,7 @@ class RideService : android.app.Service() {
         val pct = android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY
         val level = getSystemService(android.os.BatteryManager::class.java)
             ?.getIntProperty(pct) ?: -1
-        if (level < 0) return 0
-        return (level / 20).coerceIn(0, 5)
+        return PhoneStatus.batteryBars(level)
     }
 
     /**
@@ -601,34 +598,16 @@ class RideService : android.app.Service() {
         transport: ScooterBleService,
         alert: ClusterAlert,
     ) {
-        when (alert.kind) {
-            ClusterAlert.Kind.CALL -> {
-                val number = alert.subtitle.substringAfterLast('·').trim().ifBlank { alert.subtitle }
-                val name = alert.title.takeIf { it.isNotBlank() && it != number }
-                val frames = driver.buildCallerFrames(number, null, name)
-                if (frames.isNotEmpty()) {
-                    Log.i(TAG, "cluster call alert: mirrored (${frames.size} frames)")
-                    frames.forEach { transport.write(it) }
-                } else {
-                    // Generic fallback: a plain text row with the caller.
-                    val text = if (name != null) "$name $number" else number.ifBlank { alert.title }
-                    transport.write(PacketBuilder.textRow(OutboundId.CALLER, text))
-                }
-            }
-            ClusterAlert.Kind.MESSAGE -> {
-                // Clusters that show counts, not text (the Ntorq 150 TFT).
-                if (driver.buildSocialCounts(0, 0, 0, 0) != null) {
-                    social.add(alert)
-                    Log.i(TAG, "cluster message alert: counts ${social.summary()}")
-                    social.frame(driver)?.let { transport.write(it) }
-                    return
-                }
-                val text = alert.title.take(17)
-                Log.i(TAG, "cluster message alert: mirrored")
-                val frame = driver.buildSms(text) ?: PacketBuilder.textRow(OutboundId.SMS, text)
-                transport.write(frame)
-            }
+        // Clusters that show counts, not text (the Ntorq 150 TFT).
+        if (alert.kind == ClusterAlert.Kind.MESSAGE && driver.buildSocialCounts(0, 0, 0, 0) != null) {
+            social.add(alert)
+            Log.i(TAG, "cluster message alert: counts ${social.summary()}")
+            social.frame(driver)?.let { transport.write(it) }
+            return
         }
+        val plan = AlertFrames.plan(driver, alert)
+        plan.logLine?.let { Log.i(TAG, it) }
+        plan.frames.forEach { transport.write(it) }
     }
 
     /** Unread counts for clusters that show them; see [SocialCounts]. */
@@ -702,20 +681,17 @@ class RideService : android.app.Service() {
      * so the call path is gated on the driver's capability rather than on the
      * id alone.
      */
-    private fun handleClusterButton(driver: ProtocolDriver, frame: dev.tvsopen.protocol.DecodedFrame) {
-        if (frame.dataId == 0x6B && driver.capabilities.musicKeys) {
-            val cmd = frame.field(dev.tvsopen.protocol.Field.MUSIC_COMMAND)?.toInt() ?: return
+    private fun handleClusterButton(driver: ProtocolDriver, frame: DecodedFrame) {
+        if (frame.dataId == ClusterInput.MEDIA_DATA_ID && driver.capabilities.musicKeys) {
+            val cmd = frame.field(Field.MUSIC_COMMAND)?.toInt() ?: return
             mediaKeys?.handle(cmd)
             return
         }
-        if (frame.dataId == 0x10 && driver.capabilities.callButtons) {
-            val sw = frame.field(dev.tvsopen.protocol.Field.SWITCH_STATUS)?.toInt() ?: 0
-            // Edge-trigger: 0 means "no command", 1..4 is a press. The stream
-            // repeats the same value for tens of frames, so act only on the
-            // transition into a command.
-            if (sw in 1..4 && sw != lastCallSwitch) {
-                callButtons?.handle(sw)
-            }
+        if (frame.dataId == ClusterInput.CALL_SWITCH_DATA_ID && driver.capabilities.callButtons) {
+            val sw = frame.field(Field.SWITCH_STATUS)?.toInt() ?: ClusterInput.CALL_SWITCH_IDLE
+            // Edge-trigger: the stream repeats the same value for tens of
+            // frames, so act only on the transition into a command.
+            ClusterInput.callSwitchPress(lastCallSwitch, sw)?.let { callButtons?.handle(it) }
             lastCallSwitch = sw
         }
     }
@@ -731,14 +707,14 @@ class RideService : android.app.Service() {
     private fun scheduleReconnect(address: String, model: VehicleModel) {
         if (tearingDown || switchingConnection) return
         if (reconnectJob?.isActive == true) return
-        if (reconnectAttempt >= RECONNECT_DELAYS_MS.size) {
-            Log.w(TAG, "giving up after ${RECONNECT_DELAYS_MS.size} reconnect attempts")
+        if (ReconnectPolicy.isExhausted(reconnectAttempt)) {
+            Log.w(TAG, "giving up after ${ReconnectPolicy.MAX_ATTEMPTS} reconnect attempts")
             return
         }
         val attempt = reconnectAttempt
         reconnectAttempt++
-        val wait = RECONNECT_DELAYS_MS[attempt]
-        Log.i(TAG, "unexpected drop; reconnect ${attempt + 1}/${RECONNECT_DELAYS_MS.size} in ${wait}ms")
+        val wait = ReconnectPolicy.delayMs(attempt)
+        Log.i(TAG, "unexpected drop; reconnect ${attempt + 1}/${ReconnectPolicy.MAX_ATTEMPTS} in ${wait}ms")
         reconnectJob = scope.launch {
             // This job is no longer "pending" once it runs. Clearing the
             // reference here lets the reschedule below succeed: otherwise
@@ -810,7 +786,6 @@ class RideService : android.app.Service() {
      * `onCreate` always faced a channel that had never been created.
      */
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) != null) return
         nm.createNotificationChannel(
@@ -858,19 +833,15 @@ class RideService : android.app.Service() {
         const val EXTRA_MODEL = "model"
 
         /**
-         * Official reconnect backoff, seconds: 5, 10, 20, 40, then 60 for the
-         * remaining attempts. Indexed by attempt number.
+         * The intent that asks this service to connect to [address] as [model]
+         * (a [VehicleModel] enum name). Each caller decides its own model
+         * fallback; an unparseable name ends as the default model in
+         * [onStartCommand].
          */
-        private val RECONNECT_DELAYS_MS = longArrayOf(
-            5_000, 10_000, 20_000, 40_000,
-            60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
-        )
+        fun connectIntent(context: Context, address: String, model: String): Intent =
+            Intent(context, RideService::class.java)
+                .setAction(ACTION_CONNECT)
+                .putExtra(EXTRA_ADDRESS, address)
+                .putExtra(EXTRA_MODEL, model)
     }
 }
-
-/**
- * Removed. It was the reason navigation mirroring never sent a frame: the
- * bridge read `current` on every BLE frame, and nothing ever assigned it, so
- * the instruction was always null. The bridge now collects `Session.hud`, which
- * is the same data the listener already writes.
- */

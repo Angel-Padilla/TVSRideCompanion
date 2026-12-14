@@ -10,7 +10,6 @@ package dev.tvsopen.transport
 
 import android.Manifest
 import android.companion.CompanionDeviceService
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -41,10 +40,7 @@ class VehiclePresenceService : CompanionDeviceService() {
         Log.i(TAG, "vehicle appeared; connecting")
         runCatching {
             startForegroundService(
-                Intent(this, RideService::class.java)
-                    .setAction(RideService.ACTION_CONNECT)
-                    .putExtra(RideService.EXTRA_ADDRESS, saved)
-                    .putExtra(RideService.EXTRA_MODEL, model),
+                RideService.connectIntent(this, saved, model),
             )
         }.onFailure { Log.w(TAG, "could not start ride service: ${it.message}") }
     }

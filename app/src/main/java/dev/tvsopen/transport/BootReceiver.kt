@@ -48,13 +48,11 @@ class BootReceiver : BroadcastReceiver() {
         // service must not depend on that to know what to reconnect to.
         runCatching {
             context.startForegroundService(
-                Intent(context, RideService::class.java)
-                    .setAction(RideService.ACTION_CONNECT)
-                    .putExtra(RideService.EXTRA_ADDRESS, address)
-                    .putExtra(
-                        RideService.EXTRA_MODEL,
-                        prefs.lastModelId ?: VehicleModel.DEFAULT_MODEL.name,
-                    ),
+                RideService.connectIntent(
+                    context,
+                    address,
+                    prefs.lastModelId ?: VehicleModel.DEFAULT_MODEL.name,
+                ),
             )
         }.onFailure {
             Log.w(TAG, "boot: could not start ride service: ${it.message}")

@@ -19,7 +19,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
 import android.os.SystemClock
 import dev.tvsopen.log.Log
 import dev.tvsopen.protocol.FrameCodec
@@ -39,7 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
 
-enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, CONNECTED, RECONNECTING }
+enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
 /**
  * Human-readable label. The enum's own `name` renders as "DISCONNECTED", which
@@ -48,15 +47,12 @@ enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, CONNECTED, RECO
 val ConnectionState.label: String
     get() = when (this) {
         ConnectionState.DISCONNECTED -> "Disconnected"
-        ConnectionState.SCANNING -> "Scanning"
         ConnectionState.CONNECTING -> "Connecting"
         ConnectionState.CONNECTED -> "Connected"
-        ConnectionState.RECONNECTING -> "Reconnecting"
     }
 
 data class BleFrame(val direction: Direction, val bytes: ByteArray, val atMillis: Long) {
     enum class Direction { INBOUND, OUTBOUND }
-    val hex: String get() = bytes.joinToString(" ") { "%02X".format(it) }
     override fun equals(other: Any?) =
         this === other || (other is BleFrame && direction == other.direction &&
             bytes.contentEquals(other.bytes) && atMillis == other.atMillis)
@@ -86,9 +82,6 @@ class ScooterBleService(private val context: Context) : FrameWriter {
 
     private val _frames = MutableSharedFlow<BleFrame>(replay = 0, extraBufferCapacity = 256)
     val frames: SharedFlow<BleFrame> = _frames.asSharedFlow()
-
-    private val _lastFrameAt = MutableStateFlow(0L)
-    val lastFrameAt: StateFlow<Long> = _lastFrameAt.asStateFlow()
 
     /**
      * The connected model's on-air transform. Applied here and nowhere else:
@@ -151,11 +144,6 @@ class ScooterBleService(private val context: Context) : FrameWriter {
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
 
-    fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
-
-    fun isSupported(): Boolean =
-        context.packageManager.hasSystemFeature("android.hardware.bluetooth_le")
-
     // ---- lifecycle ----
 
     @SuppressLint("MissingPermission")
@@ -184,12 +172,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
         discoveryAttempts = 0
 
         try {
-            gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                device.connectGatt(context, config.autoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
-            } else {
-                @Suppress("DEPRECATION")
-                device.connectGatt(context, config.autoConnect, gattCallback)
-            }
+            gatt = device.connectGatt(context, config.autoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
         } catch (e: SecurityException) {
             // Without this the transport stayed CONNECTING with a stale client
             // and refused every later connect even after permission was granted.
@@ -357,7 +340,6 @@ class ScooterBleService(private val context: Context) : FrameWriter {
     }
 
     private fun emit(frame: BleFrame) {
-        _lastFrameAt.value = frame.atMillis
         _frames.tryEmit(frame)
         // Bytes go in, hex comes out inside Log.frame, which also skips the
         // formatting cost entirely when capture is disabled.
@@ -715,27 +697,5 @@ class ScooterBleService(private val context: Context) : FrameWriter {
         private const val WRITE_TIMEOUT_MS = 3_000L
 
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-
-        /**
-         * Cheap structural check for an inbound frame, model-agnostic.
-         *
-         * **Deliberately does not verify a checksum.** Decompiling the official
-         * builders showed that the outbound mobile-data and navigation frames
-         * carry none, and several inbound layouts (`ApacheBasicData`,
-         * `NtorqWifiPasswordFrameData`) declare `CHECKSUM` at index 18 or 19
-         * while others declare none. A checksum check here would reject valid
-         * frames.
-         *
-         * Model-specific validation belongs in each [dev.tvsopen.protocol.ProtocolDriver],
-         * which knows its own layout.
-         */
-        fun looksValid(bytes: ByteArray): Boolean {
-            if (bytes.size < 3) return false
-            val start = bytes[0].toInt() and 0xFF
-            return start == 0x5A || start == 0x5B || start == 0x9A || start == 0x9B
-        }
-
-        /** Wrap a UUID string for scanning filters. */
-        fun parcelUuid(uuid: String): ParcelUuid = ParcelUuid(UUID.fromString(uuid))
     }
 }

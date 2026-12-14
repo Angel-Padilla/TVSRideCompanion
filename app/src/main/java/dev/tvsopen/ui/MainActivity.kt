@@ -718,10 +718,7 @@ class MainActivity : AppCompatActivity() {
         }
         runCatching {
             startForegroundService(
-                Intent(this, RideService::class.java)
-                    .setAction(RideService.ACTION_CONNECT)
-                    .putExtra(RideService.EXTRA_ADDRESS, address)
-                    .putExtra(RideService.EXTRA_MODEL, model.name),
+                RideService.connectIntent(this, address, model.name),
             )
         }.onFailure {
             Toast.makeText(this, "Could not start the ride service", Toast.LENGTH_LONG).show()

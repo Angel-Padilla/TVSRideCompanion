@@ -32,7 +32,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.util.Log as AndroidLog
 import dev.tvsopen.log.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,7 +97,7 @@ class ScooterPairing(private val context: Context) {
                         return
                     }
                     Log.w(TAG, "bond failed with ${device.address}, reason=$reason")
-                    _state.value = BondState.Failed(device.address, describeReason(reason))
+                    _state.value = BondState.Failed(device.address, BondFailure.describe(reason))
                 }
             }
         }
@@ -132,11 +131,6 @@ class ScooterPairing(private val context: Context) {
             it.address.equals(address, ignoreCase = true)
         } == true
     }.getOrDefault(false)
-
-    /** Addresses the phone has already bonded, as MAC strings. */
-    fun bondedAddresses(): Set<String> = runCatching {
-        adapter?.bondedDevices?.map { it.address }?.toSet() ?: emptySet()
-    }.getOrDefault(emptySet())
 
     /**
      * Start bonding. Returns false when the platform refuses outright, e.g. the
@@ -213,33 +207,36 @@ class ScooterPairing(private val context: Context) {
             "forces pair mode",
     )
 
-    /**
-     * Best-effort translation of a bond failure.
-     *
-     * `BluetoothDevice.EXTRA_REASON` and the `PAIRING_REASON_*` constants are
-     * `@hide` in the SDK and do not resolve at compile time, so the extra is
-     * read by its documented literal name and the reasons are matched as raw
-     * AOSP values. An unrecognised reason is reported as a number rather than
-     * guessed at — a wrong explanation here would send someone chasing the
-     * wrong fix.
-     */
-    private fun describeReason(reason: Int): String = when (reason) {
-        REASON_DISCONNECTED ->
-            "Disconnected while pairing — the scooter may have left pair mode"
-        REASON_AUTH_FAILED -> "Authentication failed; forget the device and pair again"
-        REASON_AUTH_REJECTED -> "The scooter rejected the pairing request"
-        else -> "Pairing failed (reason $reason)"
-    }
-
     companion object {
         private const val TAG = "Pairing"
 
         /** The hidden `BluetoothDevice.EXTRA_REASON`, read by literal name. */
         private const val EXTRA_REASON = "android.bluetooth.device.extra.REASON"
+    }
+}
 
-        // AOSP BluetoothDevice pairing reasons.
-        private const val REASON_DISCONNECTED = 3
-        private const val REASON_AUTH_FAILED = 4
-        private const val REASON_AUTH_REJECTED = 5
+/**
+ * Best-effort translation of a bond failure.
+ *
+ * `BluetoothDevice.EXTRA_REASON` and the `PAIRING_REASON_*` constants are
+ * `@hide` in the SDK and do not resolve at compile time, so the extra is
+ * read by its documented literal name and the reasons are matched as raw
+ * AOSP values. An unrecognised reason is reported as a number rather than
+ * guessed at — a wrong explanation here would send someone chasing the
+ * wrong fix.
+ */
+internal object BondFailure {
+
+    // AOSP BluetoothDevice pairing reasons.
+    private const val REASON_DISCONNECTED = 3
+    private const val REASON_AUTH_FAILED = 4
+    private const val REASON_AUTH_REJECTED = 5
+
+    fun describe(reason: Int): String = when (reason) {
+        REASON_DISCONNECTED ->
+            "Disconnected while pairing — the scooter may have left pair mode"
+        REASON_AUTH_FAILED -> "Authentication failed; forget the device and pair again"
+        REASON_AUTH_REJECTED -> "The scooter rejected the pairing request"
+        else -> "Pairing failed (reason $reason)"
     }
 }
