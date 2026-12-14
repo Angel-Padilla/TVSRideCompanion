@@ -354,6 +354,8 @@ class MapsNotificationListener : NotificationListenerService() {
         if (replaying || !alertDedup.firstTime("call:$key")) return
         // Telecom puts a Uri here, not a String — getString() always returned
         // null and the number was taken from the notification text instead.
+        // The untyped getter is deliberate: the typed ones need a class up front.
+        @Suppress("DEPRECATION")
         val addr = extras.get("android.telecom.extra.INCOMING_CALL_ADDRESS")
         val number = (addr as? android.net.Uri)?.schemeSpecificPart
             ?: extras.getString("android.text")

@@ -1,0 +1,351 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:OsrmRoute.kt$RouteData$hintM != null &amp;&amp; cumulativeM[i + 1] &gt;= hintM - HINT_WINDOW_M &amp;&amp; cumulativeM[i] &lt;= hintM + HINT_WINDOW_M &amp;&amp; d &lt; localDist</ID>
+    <ID>ComplexCondition:ScooterBleService.kt$ScooterBleService$writeChar == null &amp;&amp; gatt != null &amp;&amp; _state.value == ConnectionState.CONNECTED &amp;&amp; SystemClock.elapsedRealtime() &lt; deadline</ID>
+    <ID>CyclomaticComplexMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
+    <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( connection: ConnectionState1, parked: ParkedInfo?, findMyEnabled: Boolean, vehicleModel: VehicleModel, navMirroring: Boolean, rideMode: Boolean, onFindMyChange: (Boolean) -&gt; Unit, onNavMirrorChange: (Boolean) -&gt; Unit, onStartNavigation: () -&gt; Unit, onOpenInAppNav: () -&gt; Unit, onRideModeChange: (Boolean) -&gt; Unit, onOpenOverview: () -&gt; Unit, onConnect: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
+    <ID>CyclomaticComplexMethod:LogScreen.kt$@Composable fun LogScreen(modifier: Modifier = Modifier)</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$@Composable private fun AppRoot( autoConnect: Boolean, onFindMyChange: (String) -&gt; Unit, onNavMirrorChange: (String) -&gt; Unit, onScan: () -&gt; Unit, onDisconnect: () -&gt; Unit, onExit: () -&gt; Unit, onLeave: () -&gt; Unit, onOpenNotificationAccess: () -&gt; Unit, onAutoConnectChange: (Boolean) -&gt; Unit, hasNotificationAccess: Boolean, )</ID>
+    <ID>CyclomaticComplexMethod:MapNavScreen.kt$@SuppressLint("MissingPermission") @Composable fun MapNavScreen(onClose: () -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
+    <ID>CyclomaticComplexMethod:MoreScreen.kt$@Composable private fun PackagePickerDialog( title: String, current: Set&lt;String&gt;, hints: List&lt;String&gt;, onAdd: (String) -&gt; Unit, onRemove: (String) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:NavShortCodes.kt$NavShortCodes$fun asciiArrow(pictogram: Int?): String</ID>
+    <ID>CyclomaticComplexMethod:NavShortCodes.kt$NavShortCodes$fun uiArrow(pictogram: Int?): String</ID>
+    <ID>CyclomaticComplexMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
+    <ID>CyclomaticComplexMethod:OsrmRoute.kt$fun maneuverPictogramAndText(type: String, modifier: String, name: String): Pair&lt;Int, String&gt;</ID>
+    <ID>CyclomaticComplexMethod:OverviewScreen.kt$@Composable fun OverviewScreen(modifier: Modifier = Modifier)</ID>
+    <ID>CyclomaticComplexMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ScanScreen.kt$@Composable fun ScanScreen( scanner: ScooterScanner, pairing: ScooterPairing, lastModelId: String?, onPick: (address: String, model: VehicleModel) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$suspend fun write(bytes: ByteArray): Boolean</ID>
+    <ID>CyclomaticComplexMethod:Session.kt$Session$fun onFrame(frame: DecodedFrame)</ID>
+    <ID>CyclomaticComplexMethod:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
+    <ID>ForEachOnRange:Log.kt$Log$(2..FILE_KEEP) .map { File(source.parentFile, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
+    <ID>ForEachOnRange:Log.kt$Log$1..FILE_KEEP</ID>
+    <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivity</ID>
+    <ID>LongMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
+    <ID>LongMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
+    <ID>LongMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
+    <ID>LongMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>LongMethod:Session.kt$Session$fun onFrame(frame: DecodedFrame)</ID>
+    <ID>LongParameterList:JupiterFrameTest.kt$JupiterFrameTest$(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int)</ID>
+    <ID>LongParameterList:Keepalive.kt$Keepalive$( state: DashState, missedCalls: Int = 0, /** * Overspeed-alert limit in km/h at byte 3. Jupiter's official sender * writes 120 by default (70 for Zest); the Ntorq sender leaves it zero * unless the rider configured an alert, so the default here stays 0. */ overspeedLimitKph: Int = 0, /** * Ambient temperature at byte 4 as `value + 40`. Null leaves the byte * zero, which is what our Ntorq transcription of the official builder * contains; the Jupiter sender puts the ambient temperature (or 0 C, * i.e. 40, when unknown) there. */ ambientTempC: Int? = null, /** * Byte 5. The Ntorq (U399) sender writes 2; the Jupiter sender * writes 0 there. */ byte5: Int = 2, /** * Byte 11 network type. Null leaves the byte zero (the Ntorq * transcription); the Jupiter sender carries [DashState.networkCode]. */ networkCode: Int? = null, /** * Byte 4 value used when [ambientTempC] is null. The Jupiter sender * writes 40 (0 °C + 40) for "unknown"; the Ntorq builder writes 0. */ ambientUnknownByte: Int = 0, /** Injectable for tests; defaults to the device's current time. */ calendar: Calendar = Calendar.getInstance(), )</ID>
+    <ID>LongParameterList:KeepaliveClockTest.kt$KeepaliveClockTest$( y: Int, mo: Int, d: Int, h24: Int, mi: Int, s: Int, tz: String = "UTC", )</ID>
+    <ID>LongParameterList:NavParsing.kt$NavParsing$( title: String, text: String, bigText: String, subText: String, nowMinutes: Int = nowMinutes(), progress: Int = -1, progressMax: Int = -1, )</ID>
+    <ID>LoopWithTooManyJumpStatements:NavParsing.kt$NavParsing$for</ID>
+    <ID>MagicNumber:AlertDedup.kt$AlertDedup$4</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$0xFF</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$16</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$170</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$24</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$3</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$48</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$6</ID>
+    <ID>MagicNumber:ArrowGridClassifier.kt$ArrowGridClassifier$8</ID>
+    <ID>MagicNumber:ClusterButtons.kt$CallButtons$3</ID>
+    <ID>MagicNumber:ClusterButtons.kt$CallButtons$4</ID>
+    <ID>MagicNumber:ClusterButtons.kt$MediaKeys$3</ID>
+    <ID>MagicNumber:ClusterButtons.kt$MediaKeys$4</ID>
+    <ID>MagicNumber:ClusterButtons.kt$MediaKeys$5</ID>
+    <ID>MagicNumber:ClusterButtons.kt$MediaKeys$6</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x04</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x22</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x43</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x50</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x53</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x5A</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x60</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x73</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x80</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0xC0</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0xFF</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$11</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$13</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$15</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$16</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$17</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$19</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$20</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$21</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$24</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$256</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$3</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$4</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$5</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$6</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$7</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$8</ID>
+    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$9</ID>
+    <ID>MagicNumber:Constants.kt$Checksum$0xFF</ID>
+    <ID>MagicNumber:Constants.kt$Checksum$255</ID>
+    <ID>MagicNumber:Constants.kt$Checksum$256</ID>
+    <ID>MagicNumber:Constants.kt$Checksum$3</ID>
+    <ID>MagicNumber:Handshake.kt$Challenge$0xFF</ID>
+    <ID>MagicNumber:Handshake.kt$Challenge$16</ID>
+    <ID>MagicNumber:Handshake.kt$Challenge$18</ID>
+    <ID>MagicNumber:Handshake.kt$Challenge$19</ID>
+    <ID>MagicNumber:Handshake.kt$Challenge$20</ID>
+    <ID>MagicNumber:HomeScreen.kt$1000</ID>
+    <ID>MagicNumber:HomeScreen.kt$24</ID>
+    <ID>MagicNumber:HomeScreen.kt$3_000L</ID>
+    <ID>MagicNumber:HomeScreen.kt$60</ID>
+    <ID>MagicNumber:HomeScreen.kt$60_000</ID>
+    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$0xFF</ID>
+    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$18</ID>
+    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$255</ID>
+    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$256</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$10</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$100</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$11</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$12</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$13</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$14</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$16</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$17</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$19</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$215</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$255</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$3</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$4</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$40</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$5</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$6</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$7</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$8</ID>
+    <ID>MagicNumber:Keepalive.kt$Keepalive$9</ID>
+    <ID>MagicNumber:Log.kt$Log$0x5B</ID>
+    <ID>MagicNumber:Log.kt$Log$0xFF</ID>
+    <ID>MagicNumber:Log.kt$Log$19</ID>
+    <ID>MagicNumber:Log.kt$Log$3</ID>
+    <ID>MagicNumber:Log.kt$Log$31</ID>
+    <ID>MagicNumber:Log.kt$Log$4</ID>
+    <ID>MagicNumber:MapNavScreen.kt$1000</ID>
+    <ID>MagicNumber:MapNavScreen.kt$60_000L</ID>
+    <ID>MagicNumber:MapNetwork.kt$10_000</ID>
+    <ID>MagicNumber:MapNetwork.kt$15_000</ID>
+    <ID>MagicNumber:MapNetwork.kt$200</ID>
+    <ID>MagicNumber:MapNetwork.kt$299</ID>
+    <ID>MagicNumber:MapsNotificationListener.kt$NavInstruction$1000</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$0xFF</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$16</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$170</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$24</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$256</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$48</ID>
+    <ID>MagicNumber:NavIconReader.kt$NavIconReader$8</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$0.3048</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$1000</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$12</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$1609</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$23</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$24</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$3</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$59</ID>
+    <ID>MagicNumber:NavParsing.kt$NavParsing$60</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$10</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$11</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$12</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$13</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$14</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$15</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$16</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$17</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$18</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$19</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$20</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$21</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$22</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$23</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$24</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$25</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$3</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$34</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$35</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$36</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$37</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$4</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$41</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$5</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$50</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$51</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$52</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$53</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$54</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$55</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$56</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$57</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$6</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$65</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$66</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$67</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$68</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$69</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$7</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$70</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$71</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$8</ID>
+    <ID>MagicNumber:NavShortCodes.kt$NavShortCodes$9</ID>
+    <ID>MagicNumber:NavigationBridge.kt$NavigationBridge$0xFFFF</ID>
+    <ID>MagicNumber:NavigationBridge.kt$NavigationBridge$80</ID>
+    <ID>MagicNumber:NtorqDriver.kt$FieldSpec$0xFF</ID>
+    <ID>MagicNumber:NtorqDriver.kt$FieldSpec$8</ID>
+    <ID>MagicNumber:NtorqDriver.kt$FrameLayout$0xFF</ID>
+    <ID>MagicNumber:NtorqDriver.kt$FrameLayout$19</ID>
+    <ID>MagicNumber:NtorqDriver.kt$FrameLayout$20</ID>
+    <ID>MagicNumber:NtorqDriver.kt$NtorqDriver$0xFF</ID>
+    <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$19</ID>
+    <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$3</ID>
+    <ID>MagicNumber:OsrmRoute.kt$15</ID>
+    <ID>MagicNumber:OsrmRoute.kt$16</ID>
+    <ID>MagicNumber:OsrmRoute.kt$22</ID>
+    <ID>MagicNumber:OsrmRoute.kt$24</ID>
+    <ID>MagicNumber:OsrmRoute.kt$3</ID>
+    <ID>MagicNumber:OsrmRoute.kt$4</ID>
+    <ID>MagicNumber:OsrmRoute.kt$5</ID>
+    <ID>MagicNumber:OsrmRoute.kt$6</ID>
+    <ID>MagicNumber:OsrmRoute.kt$60</ID>
+    <ID>MagicNumber:OsrmRoute.kt$68</ID>
+    <ID>MagicNumber:OsrmRoute.kt$6_371_000.0</ID>
+    <ID>MagicNumber:OsrmRoute.kt$7</ID>
+    <ID>MagicNumber:OsrmRoute.kt$8</ID>
+    <ID>MagicNumber:OsrmRoute.kt$9</ID>
+    <ID>MagicNumber:OsrmRoute.kt$RouteData$110_540.0</ID>
+    <ID>MagicNumber:OsrmRoute.kt$RouteData$111_320.0</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$0xFF</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$0xFFFF</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$0xFFFFFF</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$10</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$11</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$12</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$16</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$19</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$3</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$4</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$5</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$6</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$7</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$8</ID>
+    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$9</ID>
+    <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$0xFF</ID>
+    <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$19</ID>
+    <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$20</ID>
+    <ID>MagicNumber:RideLog.kt$Ride$60_000L</ID>
+    <ID>MagicNumber:RideLog.kt$RideLog$10</ID>
+    <ID>MagicNumber:RidePrefs.kt$RidePrefs$5</ID>
+    <ID>MagicNumber:RideService.kt$RideService$0x10</ID>
+    <ID>MagicNumber:RideService.kt$RideService$0x6B</ID>
+    <ID>MagicNumber:RideService.kt$RideService$17</ID>
+    <ID>MagicNumber:RideService.kt$RideService$20</ID>
+    <ID>MagicNumber:RideService.kt$RideService$4</ID>
+    <ID>MagicNumber:RideService.kt$RideService$5</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService$50</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService$500L</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0x5A</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0x5B</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0x9A</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0x9B</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0xFF</ID>
+    <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$3</ID>
+    <ID>MagicNumber:Session.kt$Session$0x04</ID>
+    <ID>MagicNumber:Session.kt$Session$0x10</ID>
+    <ID>MagicNumber:Session.kt$Session$0x11</ID>
+    <ID>MagicNumber:Session.kt$Session$0x18</ID>
+    <ID>MagicNumber:Session.kt$Session$0x19</ID>
+    <ID>MagicNumber:Session.kt$Session$10.0</ID>
+    <ID>MagicNumber:VoiceGuide.kt$150</ID>
+    <ID>MagicNumber:VoiceGuide.kt$350</ID>
+    <ID>MagicNumber:VoiceGuide.kt$60</ID>
+    <ID>MagicNumber:VoiceGuide.kt$VoiceGuide$60</ID>
+    <ID>MatchingDeclarationName:MapNetwork.kt$PlaceResult</ID>
+    <ID>MatchingDeclarationName:NavAppPicker.kt$NavApp</ID>
+    <ID>MaxLineLength:HomeScreen.kt$if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)</ID>
+    <ID>MaxLineLength:MapsNotificationListener.kt$MapsNotificationListener$subtitle = if (label.isNotBlank() &amp;&amp; number.isNotBlank()) "$label · $number" else number.ifBlank { label }</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bslight left\\b|\\bkeep left\\b|\\bligeramente a la izquierda\\b|\\bmantente a la izquierda\\b|\\bcarril izquierdo\\b"</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bslight right\\b|\\bkeep right\\b|\\bligeramente a la derecha\\b|\\bmantente a la derecha\\b|\\bcarril derecho\\b"</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$"\\bstraight\\b|\\bcontinue\\b|\\bcontinua\\b|\\bsigue recto\\b|\\brecto\\b|\\bdirigete\\b|\\bdir[ií]gete\\b"</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:fifth|5th)\\s+exit\\b|\\b(?:fifth|5th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 69</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:fourth|4th)\\s+exit\\b|\\b(?:fourth|4th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 68</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:second|2nd)\\s+exit\\b|\\b(?:second|2nd)\\s+exit\\b.*\\broundabout\\b|\\bsegunda salida\\b", RegexOption.IGNORE_CASE) to 66</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:seventh|7th)\\s+exit\\b|\\b(?:seventh|7th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 71</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:sixth|6th)\\s+exit\\b|\\b(?:sixth|6th)\\s+exit\\b.*\\broundabout\\b", RegexOption.IGNORE_CASE) to 70</ID>
+    <ID>MaxLineLength:Pictogram.kt$ManeuverResolver$Regex("\\broundabout\\b.*\\b(?:third|3rd)\\s+exit\\b|\\b(?:third|3rd)\\s+exit\\b.*\\broundabout\\b|\\btercera salida\\b", RegexOption.IGNORE_CASE) to 67</ID>
+    <ID>MemberNameEqualsClassName:Log.kt$Log$fun log(level: Level, tag: String, message: String, t: Throwable? = null)</ID>
+    <ID>NewLineAtEndOfFile:BootReceiver.kt$dev.tvsopen.transport.BootReceiver.kt</ID>
+    <ID>NewLineAtEndOfFile:ClusterButtons.kt$dev.tvsopen.transport.ClusterButtons.kt</ID>
+    <ID>NewLineAtEndOfFile:Constants.kt$dev.tvsopen.protocol.Constants.kt</ID>
+    <ID>NewLineAtEndOfFile:FieldReadTest.kt$dev.tvsopen.protocol.FieldReadTest.kt</ID>
+    <ID>NewLineAtEndOfFile:Handshake.kt$dev.tvsopen.protocol.Handshake.kt</ID>
+    <ID>NewLineAtEndOfFile:JupiterFrameTest.kt$dev.tvsopen.protocol.JupiterFrameTest.kt</ID>
+    <ID>NewLineAtEndOfFile:JupiterFrames.kt$dev.tvsopen.protocol.JupiterFrames.kt</ID>
+    <ID>NewLineAtEndOfFile:Log.kt$dev.tvsopen.log.Log.kt</ID>
+    <ID>NewLineAtEndOfFile:NtorqDriver.kt$dev.tvsopen.protocol.NtorqDriver.kt</ID>
+    <ID>NewLineAtEndOfFile:Nucleus.kt$dev.tvsopen.Nucleus.kt</ID>
+    <ID>NewLineAtEndOfFile:Pictogram.kt$dev.tvsopen.protocol.Pictogram.kt</ID>
+    <ID>NewLineAtEndOfFile:ProtocolDriver.kt$dev.tvsopen.protocol.ProtocolDriver.kt</ID>
+    <ID>NewLineAtEndOfFile:ProtocolTest.kt$dev.tvsopen.protocol.ProtocolTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SanitizeTest.kt$dev.tvsopen.protocol.SanitizeTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ScooterPairing.kt$dev.tvsopen.transport.ScooterPairing.kt</ID>
+    <ID>NewLineAtEndOfFile:Session.kt$dev.tvsopen.session.Session.kt</ID>
+    <ID>NewLineAtEndOfFile:Theme.kt$dev.tvsopen.ui.theme.Theme.kt</ID>
+    <ID>NewLineAtEndOfFile:ThemePrefs.kt$dev.tvsopen.ui.theme.ThemePrefs.kt</ID>
+    <ID>NewLineAtEndOfFile:VehicleModel.kt$dev.tvsopen.protocol.VehicleModel.kt</ID>
+    <ID>ReturnCount:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
+    <ID>ReturnCount:BootReceiver.kt$BootReceiver$override fun onReceive(context: Context, intent: Intent)</ID>
+    <ID>ReturnCount:ClusterButtons.kt$MediaKeys$fun handle(command: Int): Boolean</ID>
+    <ID>ReturnCount:ClusterFrames.kt$ClusterFrames$private fun truncateUtf8(text: String, maxBytes: Int): ByteArray</ID>
+    <ID>ReturnCount:Handshake.kt$Challenge$fun buildResponse( challengeFrame: ByteArray, key: ByteArray = HandshakeKey.OFFICIAL, ): ByteArray?</ID>
+    <ID>ReturnCount:HomeScreen.kt$private fun openParkedLocation(context: android.content.Context, parked: ParkedInfo?): Boolean</ID>
+    <ID>ReturnCount:Log.kt$Log$internal fun maskPiiFrame(bytes: ByteArray): ByteArray</ID>
+    <ID>ReturnCount:LowFuelRule.kt$LowFuelRule$fun next(bars: Int?, maxBars: Int = 6): String?</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun isCompanionAssociated(address: String): Boolean</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun setUpCompanion(address: String, then: () -&gt; Unit = {}, force: Boolean = false)</ID>
+    <ID>ReturnCount:MapNetwork.kt$fun searchPlace(query: String, userAgent: String): PlaceResult?</ID>
+    <ID>ReturnCount:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
+    <ID>ReturnCount:NavIconReader.kt$NavIconReader$fun read(context: Context, icon: Icon?, size: Int = ArrowGridClassifier.SIZE): IntArray?</ID>
+    <ID>ReturnCount:NavParsing.kt$NavParsing$fun extractEtaMinutesAt(nowMinutes: Int, vararg texts: String?): Int</ID>
+    <ID>ReturnCount:NavParsing.kt$NavParsing$fun isDistanceOnly(s: String): Boolean</ID>
+    <ID>ReturnCount:NavParsing.kt$NavParsing$fun isTripMetrics(s: String): Boolean</ID>
+    <ID>ReturnCount:NavParsing.kt$NavParsing$fun minutesUntilClock(clock: String, nowMinutes: Int): Int</ID>
+    <ID>ReturnCount:NavShortCodes.kt$RollingText$fun window(text: String, width: Int, tick: Int): String</ID>
+    <ID>ReturnCount:NavigationBridge.kt$NavigationBridge$private suspend fun sendWithRetry(bytes: ByteArray?): Boolean</ID>
+    <ID>ReturnCount:NtorqDriver.kt$FieldSpec$fun read(buf: ByteArray): Long?</ID>
+    <ID>ReturnCount:NtorqDriver.kt$FrameLayout$fun decode(raw: ByteArray): DecodedFrame?</ID>
+    <ID>ReturnCount:Pictogram.kt$ManeuverResolver$fun fromText(text: String?): Int?</ID>
+    <ID>ReturnCount:ProtocolDriver.kt$GenericDriver$override fun decode(raw: ByteArray): DecodedFrame?</ID>
+    <ID>ReturnCount:RideLog.kt$RideLog$fun finish(now: Long = System.currentTimeMillis())</ID>
+    <ID>ReturnCount:RideLog.kt$RideLog$fun update(distanceKm: Double)</ID>
+    <ID>ReturnCount:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>ReturnCount:RideService.kt$RideService$private fun recordParkedIfPossible()</ID>
+    <ID>ReturnCount:RideService.kt$RideService$private fun scheduleReconnect(address: String, model: VehicleModel)</ID>
+    <ID>ReturnCount:RideService.kt$RideService$private fun sendRiderNameIfConnected()</ID>
+    <ID>ReturnCount:ScooterBleService.kt$ScooterBleService$@SuppressLint("MissingPermission") fun connect(address: String, config: GattConfig = GattConfig.DEFAULT): Boolean</ID>
+    <ID>ReturnCount:ScooterBleService.kt$ScooterBleService$@SuppressLint("MissingPermission") private fun resolveVerifiedService(g: BluetoothGatt): android.bluetooth.BluetoothGattService?</ID>
+    <ID>ReturnCount:ScooterBleService.kt$ScooterBleService.&lt;no name provided&gt;$@SuppressLint("MissingPermission") override fun onServicesDiscovered(g: BluetoothGatt, status: Int)</ID>
+    <ID>ReturnCount:ScooterPairing.kt$ScooterPairing$@SuppressLint("MissingPermission") fun pair(address: String): Boolean</ID>
+    <ID>ReturnCount:ScooterPairing.kt$ScooterPairing.&lt;no name provided&gt;$override fun onReceive(ctx: Context, intent: Intent)</ID>
+    <ID>ReturnCount:ScooterScanner.kt$ScooterScanner$@SuppressLint("MissingPermission") fun start( onlySmartXonnect: Boolean = _state.value.onlySmartXonnect, timeoutMillis: Long = DEFAULT_TIMEOUT_MS, )</ID>
+    <ID>ReturnCount:ScooterScanner.kt$ScooterScanner$@SuppressLint("MissingPermission") private fun record(result: ScanResult)</ID>
+    <ID>ReturnCount:Session.kt$Telemetry$fun connectedDistanceKm(): Double?</ID>
+    <ID>ReturnCount:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
+    <ID>ReturnCount:VehiclePresenceService.kt$VehiclePresenceService$@Suppress("OVERRIDE_DEPRECATION") override fun onDeviceAppeared(address: String)</ID>
+    <ID>SwallowedException:MapNavScreen.kt$e: SecurityException</ID>
+    <ID>TooGenericExceptionCaught:Log.kt$Log$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MapNavScreen.kt$e: Exception</ID>
+    <ID>TooManyFunctions:ClusterFrames.kt$ClusterFrames</ID>
+    <ID>TooManyFunctions:JupiterFrames.kt$JupiterDriver : ProtocolDriver</ID>
+    <ID>TooManyFunctions:Log.kt$Log</ID>
+    <ID>TooManyFunctions:MainActivity.kt$MainActivity : AppCompatActivity</ID>
+    <ID>TooManyFunctions:MapsNotificationListener.kt$MapsNotificationListener : NotificationListenerService</ID>
+    <ID>TooManyFunctions:NtorqDriver.kt$NtorqDriver : ProtocolDriver</ID>
+    <ID>TooManyFunctions:PacketBuilder.kt$PacketBuilder</ID>
+    <ID>TooManyFunctions:ProtocolDriver.kt$ProtocolDriver</ID>
+    <ID>TooManyFunctions:RideService.kt$RideService : Service</ID>
+    <ID>TooManyFunctions:ScooterBleService.kt$ScooterBleService</ID>
+    <ID>TooManyFunctions:Session.kt$Session</ID>
+    <ID>UnusedParameter:NavShortCodes.kt$NavShortCodes$max: Int</ID>
+    <ID>UnusedParameter:PacketBuilder.kt$PacketBuilder$state: Int = Command.CALL_RINGING</ID>
+    <ID>UnusedPrivateMember:ProtocolTest.kt$ProtocolTest$private fun ByteArray.setLE(offset: Int, value: Int, length: Int)</ID>
+    <ID>UseRequire:OsrmRoute.kt$throw IllegalArgumentException("no routes in response")</ID>
+  </CurrentIssues>
+</SmellBaseline>

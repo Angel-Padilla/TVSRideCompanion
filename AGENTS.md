@@ -76,6 +76,17 @@ That moves the cost of a typo to a CI run, which takes ~90 s. Two habits follow:
   `validateSigningDebug`, so it compiled" was wrong — that task ran before
   `compileDebugKotlin` failed. Read the actual `BUILD SUCCESSFUL|FAILED`.
 
+## Static analysis
+
+CI runs `:app:detekt` and `:app:lintDebug` in the same invocation as the tests.
+Each has a baseline of findings that predate it (`config/detekt/baseline.xml`,
+`app/lint-baseline.xml`), so only a new finding fails the build, and the
+Kotlin compiler runs with warnings as errors. Fix a new finding rather than
+adding it to a baseline. Regenerate a baseline only when a refactor moves old
+findings around: `./gradlew :app:detektBaseline`, or delete
+`app/lint-baseline.xml` and run `:app:lintDebug` twice. Dependency and plugin
+versions live in `gradle/libs.versions.toml`.
+
 ## Tests
 
 `:app:testDebugUnitTest` — pure JVM, no device, no emulator, ~20 s. It runs in

@@ -1,11 +1,13 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
     // Kotlin 2.0 moved Compose compilation into a compiler plugin; the old
     // `kotlinCompilerExtensionVersion` string is rejected outright.
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.detekt)
 }
 
 /**
@@ -81,44 +83,59 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    // Findings that predate the lint step are in the baseline; anything new
+    // fails the build.
+    lint {
+        baseline = file("lint-baseline.xml")
     }
 }
 
-dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.activity:activity-ktx:1.9.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        // "Warning-clean by policy" (AGENTS.md), enforced.
+        allWarningsAsErrors = true
+    }
+}
 
-    // Jetpack Compose. BOM 2024.09.03 (Compose 1.7.2) is the last line that
-    // compiles against compileSdk 34. The 2024.12 BOM and core-ktx 1.15 both
-    // hard-require compileSdk 35. Raise compileSdk to 35 and these together.
-    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.9.2")
+// Static analysis without type resolution, so it needs no compile step.
+// Findings that predate detekt are in the baseline; new code must be clean.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.kotlinx.coroutines.android)
+
+    // Jetpack Compose. The BOM version and its compileSdk coupling are
+    // explained in gradle/libs.versions.toml.
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
+    implementation(libs.androidx.activity.compose)
     // collectAsStateWithLifecycle, used by Session-backed screens.
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    debugImplementation(libs.compose.ui.tooling)
 
     // Pure-JVM tests for the protocol layer. No Android, no device: the packet
     // builders and the frame decoder are plain arithmetic on byte arrays, and
     // the double-division bug that made the odometer read 10x low was invisible
     // to the compiler and to every smoke test on a disconnected phone.
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     // Real org.json for JVM tests (the android.jar stub throws).
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.org.json)
 
     // Embedded OpenStreetMap view for in-app navigation (see
-    // dev.tvsopen.nav.maps). Pinned, not ranged: tile fetching behaviour
-    // must not shift under a future release unreviewed.
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
-
+    // dev.tvsopen.nav.maps).
+    implementation(libs.osmdroid.android)
 }
 
 // CPU budget: see AGENTS.md — local builds pass --no-daemon --max-workers=2

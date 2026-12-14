@@ -1,0 +1,30 @@
+# Overrides on top of detekt's default rule set (buildUponDefaultConfig).
+# Findings that existed when detekt was introduced are in baseline.xml;
+# new code is held to these rules.
+
+naming:
+  FunctionNaming:
+    # Composable functions are PascalCase by convention.
+    ignoreAnnotated: ['Composable']
+
+complexity:
+  LongParameterList:
+    # Composables take state and callbacks as parameters.
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    ignoreAnnotatedFunctions: ['Composable', 'Preview']
+
+style:
+  MagicNumber:
+    # Byte offsets and wire values are the subject of the protocol tests.
+    excludes: ['**/test/**']
+    ignoreAnnotated: ['Composable']
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']
+  MaxLineLength:
+    maxLineLength: 120
+    excludeCommentStatements: true

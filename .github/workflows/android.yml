@@ -20,11 +20,20 @@ on:
         required: false
         default: false
 
+# Read-only by default. Only the release job, which runs on an explicit
+# dispatch, gets a token that can write.
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes the older run. Runs on
+# master and on tags are never cancelled: their artifact is the distribution.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +51,7 @@ jobs:
       # locate it rather than trusting a fixed path.
       - name: Locate the Android SDK
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}" >> "$GITHUB_ENV"
+          : "${ANDROID_HOME:?ANDROID_HOME is not set on this runner}"
           SDKMANAGER=$(ls -d "${ANDROID_HOME}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
           if [ -z "$SDKMANAGER" ]; then
             echo "::error::sdkmanager not found under ANDROID_HOME"
@@ -107,8 +116,22 @@ jobs:
       # runner that is discarded at the end of the job. The local commands in
       # AGENTS.md still pass `--no-daemon --max-workers=2 --no-parallel`
       # explicitly, so nothing about this machine's limits has been relaxed.
-      - name: Unit tests and build
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      #
+      # detekt and Android lint run first in the same invocation. Both have a
+      # baseline of findings that predate them (config/detekt/baseline.xml,
+      # app/lint-baseline.xml), so only a new finding fails the build.
+      - name: Static analysis, unit tests and build
+        run: ./gradlew :app:detekt :app:lintDebug :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
 
       # The merged permission set is asserted EXACTLY. INTERNET is declared
       # solely for in-app navigation (OSM tiles/search/OSRM routing in
@@ -170,13 +193,36 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+  # Publishes a GitHub Release. Runs only on a manual dispatch with
+  # publish_release=true, and only from a v* tag: a dispatch from a branch
+  # would otherwise publish under an invented tag.
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Require a release tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::error::publish_release must be dispatched from a v* tag, not ${GITHUB_REF}"
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-debug
+          path: release
+
       # Release notes come from CHANGELOG.md, not just auto-generated PR
       # titles: direct commits (most fixes) are invisible to the latter.
       # tools/bump-version.sh refuses to tag a version with no changelog
-      # section, so this normally always finds one; manual dispatches fall
-      # back to the template alone.
+      # section, so this normally always finds one; without one the template
+      # stands alone.
       - name: Compose release notes from CHANGELOG
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -210,12 +256,9 @@ jobs:
           PYEOF
 
       - name: Publish to GitHub Release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
         uses: softprops/action-gh-release@v2
         with:
-          # A tag push uses its own v* tag. A manual dispatch has no tag ref,
-          # so give it a unique one instead of a stale hard-coded release.
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.0.0-manual-{0}', github.run_number) }}
-          files: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: ${{ github.ref_name }}
+          files: release/app-debug.apk
           body_path: release-notes.md
           generate_release_notes: true

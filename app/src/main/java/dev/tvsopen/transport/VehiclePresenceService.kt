@@ -19,7 +19,7 @@ import dev.tvsopen.prefs.RidePrefs
 
 class VehiclePresenceService : CompanionDeviceService() {
 
-    @Suppress("DEPRECATION")
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onDeviceAppeared(address: String) {
         val prefs = RidePrefs.load(this)
         if (!prefs.autoConnect) {
@@ -49,7 +49,7 @@ class VehiclePresenceService : CompanionDeviceService() {
         }.onFailure { Log.w(TAG, "could not start ride service: ${it.message}") }
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onDeviceDisappeared(address: String) {
         // Do not disconnect here: the link can survive the cluster leaving BLE
         // range briefly, and RideService owns reconnection when it really drops.
