@@ -4,7 +4,7 @@ package dev.tvsopen.protocol
  * How a model's frames are transformed on the air, applied once in the
  * transport, so drivers, the session and the log all see plain frames.
  */
-internal sealed interface FrameCodec {
+sealed interface FrameCodec {
 
     /** Plain frame as built by a driver -> bytes written to the cluster. */
     fun toWire(frame: ByteArray): ByteArray

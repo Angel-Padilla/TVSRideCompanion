@@ -16,7 +16,7 @@
     <ID>CyclomaticComplexMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
     <ID>CyclomaticComplexMethod:OsrmRoute.kt$fun maneuverPictogramAndText(type: String, modifier: String, name: String): Pair&lt;Int, String&gt;</ID>
     <ID>CyclomaticComplexMethod:OverviewScreen.kt$@Composable fun OverviewScreen(modifier: Modifier = Modifier)</ID>
-    <ID>CyclomaticComplexMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RideService.kt$RideService.RideLink$override fun start(onState: suspend (ConnectionState) -&gt; Unit): LinkTask</ID>
     <ID>CyclomaticComplexMethod:ScanScreen.kt$@Composable fun ScanScreen( scanner: ScooterScanner, pairing: ScooterPairing, lastModelId: String?, onPick: (address: String, model: VehicleModel) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$override suspend fun write(bytes: ByteArray): Boolean</ID>
     <ID>CyclomaticComplexMethod:Session.kt$internal fun Telemetry.reduce( frame: DecodedFrame, fuelLowNibble: Boolean, nowMillis: Long, ): Telemetry</ID>
@@ -24,9 +24,10 @@
     <ID>ForEachOnRange:Logger.kt$Logger$(2..FILE_KEEP) .map { File(dir, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
     <ID>ForEachOnRange:Logger.kt$Logger$1..FILE_KEEP</ID>
     <ID>LongMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
+    <ID>LongMethod:LinkController.kt$LinkController$fun connect(address: String, model: VehicleModel): Boolean</ID>
     <ID>LongMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>LongMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
-    <ID>LongMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>LongMethod:RideService.kt$RideService.RideLink$override fun start(onState: suspend (ConnectionState) -&gt; Unit): LinkTask</ID>
     <ID>LongParameterList:JupiterFrameTest.kt$JupiterFrameTest$(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int)</ID>
     <ID>LongParameterList:Keepalive.kt$Keepalive$( state: DashState, missedCalls: Int = 0, /** * Overspeed-alert limit in km/h at byte 3. Jupiter's official sender * writes 120 by default (70 for Zest); the Ntorq sender leaves it zero * unless the rider configured an alert, so the default here stays 0. */ overspeedLimitKph: Int = 0, /** * Ambient temperature at byte 4 as `value + 40`. Null leaves the byte * zero, which is what our Ntorq transcription of the official builder * contains; the Jupiter sender puts the ambient temperature (or 0 C, * i.e. 40, when unknown) there. */ ambientTempC: Int? = null, /** * Byte 5. The Ntorq (U399) sender writes 2; the Jupiter sender * writes 0 there. */ byte5: Int = 2, /** * Byte 11 network type. Null leaves the byte zero (the Ntorq * transcription); the Jupiter sender carries [DashState.networkCode]. */ networkCode: Int? = null, /** * Byte 4 value used when [ambientTempC] is null. The Jupiter sender * writes 40 (0 °C + 40) for "unknown"; the Ntorq builder writes 0. */ ambientUnknownByte: Int = 0, /** Injectable for tests; defaults to the device's current time. */ calendar: Calendar = Calendar.getInstance(), )</ID>
     <ID>LongParameterList:KeepaliveClockTest.kt$KeepaliveClockTest$( y: Int, mo: Int, d: Int, h24: Int, mi: Int, s: Int, tz: String = "UTC", )</ID>
@@ -203,6 +204,8 @@
     <ID>ReturnCount:CompanionAssociation.kt$CompanionAssociation$private fun isAssociated(address: String): Boolean</ID>
     <ID>ReturnCount:Handshake.kt$Challenge$fun buildResponse( challengeFrame: ByteArray, key: ByteArray = HandshakeKey.OFFICIAL, ): ByteArray?</ID>
     <ID>ReturnCount:HomeScreen.kt$private fun openParkedLocation(context: android.content.Context, parked: ParkedInfo?): Boolean</ID>
+    <ID>ReturnCount:LinkController.kt$LinkController$fun connect(address: String, model: VehicleModel): Boolean</ID>
+    <ID>ReturnCount:LinkController.kt$LinkController$private fun scheduleReconnect(address: String, model: VehicleModel)</ID>
     <ID>ReturnCount:Logger.kt$Logger.Companion$fun maskPiiFrame(bytes: ByteArray): ByteArray</ID>
     <ID>ReturnCount:LowFuelRule.kt$LowFuelRule$fun next(bars: Int?, maxBars: Int = 6): String?</ID>
     <ID>ReturnCount:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
@@ -219,11 +222,9 @@
     <ID>ReturnCount:ProtocolDriver.kt$GenericDriver$override fun decode(raw: ByteArray): DecodedFrame?</ID>
     <ID>ReturnCount:RideLog.kt$RideLog$fun finish(now: Long = System.currentTimeMillis())</ID>
     <ID>ReturnCount:RideLog.kt$RideLog$fun update(distanceKm: Double)</ID>
-    <ID>ReturnCount:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
     <ID>ReturnCount:RideService.kt$RideService$private fun recordParkedIfPossible()</ID>
-    <ID>ReturnCount:RideService.kt$RideService$private fun scheduleReconnect(address: String, model: VehicleModel)</ID>
     <ID>ReturnCount:RideService.kt$RideService$private fun sendRiderNameIfConnected()</ID>
-    <ID>ReturnCount:ScooterBleService.kt$ScooterBleService$@SuppressLint("MissingPermission") fun connect(address: String, config: GattConfig = GattConfig.DEFAULT): Boolean</ID>
+    <ID>ReturnCount:ScooterBleService.kt$ScooterBleService$@SuppressLint("MissingPermission") fun connect(address: String, config: GattConfig): Boolean</ID>
     <ID>ReturnCount:ScooterBleService.kt$ScooterBleService$@SuppressLint("MissingPermission") private fun resolveVerifiedService(g: BluetoothGatt): android.bluetooth.BluetoothGattService?</ID>
     <ID>ReturnCount:ScooterBleService.kt$ScooterBleService.&lt;no name provided&gt;$@SuppressLint("MissingPermission") override fun onServicesDiscovered(g: BluetoothGatt, status: Int)</ID>
     <ID>ReturnCount:ScooterPairing.kt$ScooterPairing$@SuppressLint("MissingPermission") fun pair(address: String): Boolean</ID>
@@ -247,7 +248,7 @@
     <ID>TooManyFunctions:PacketBuilder.kt$PacketBuilder</ID>
     <ID>TooManyFunctions:ProtocolDriver.kt$ProtocolDriver</ID>
     <ID>TooManyFunctions:RideService.kt$RideService : Service</ID>
-    <ID>TooManyFunctions:ScooterBleService.kt$ScooterBleService : FrameWriter</ID>
+    <ID>TooManyFunctions:ScooterBleService.kt$ScooterBleService : ClusterTransport</ID>
     <ID>TooManyFunctions:Session.kt$Session</ID>
     <ID>UnusedParameter:NavShortCodes.kt$NavShortCodes$max: Int</ID>
     <ID>UnusedParameter:PacketBuilder.kt$PacketBuilder$state: Int = Command.CALL_RINGING</ID>

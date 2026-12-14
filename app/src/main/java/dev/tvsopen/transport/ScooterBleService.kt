@@ -75,13 +75,13 @@ data class BleFrame(val direction: Direction, val bytes: ByteArray, val atMillis
  * (`WRITE_TYPE_NO_RESPONSE`) and requests a 512-byte MTU on every petrol
  * model, so a full frame fits in one packet and no flow control is needed.
  */
-class ScooterBleService(private val context: Context) : FrameWriter {
+class ScooterBleService(private val context: Context) : ClusterTransport {
 
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
-    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+    override val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
     private val _frames = MutableSharedFlow<BleFrame>(replay = 0, extraBufferCapacity = 256)
-    val frames: SharedFlow<BleFrame> = _frames.asSharedFlow()
+    override val frames: SharedFlow<BleFrame> = _frames.asSharedFlow()
 
     /**
      * The connected model's on-air transform. Applied here and nowhere else:
@@ -89,7 +89,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
      * arrives, so [frames], the drivers and the log only ever see plain frames.
      */
     @Volatile
-    internal var codec: FrameCodec = FrameCodec.Plain
+    override var codec: FrameCodec = FrameCodec.Plain
 
     private val writeLock = Mutex()
     // Written on the binder thread by the GATT callback and read on a coroutine
@@ -126,8 +126,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
         val g = gatt
         if (g != null && _state.value == ConnectionState.CONNECTING) {
             Log.w(TAG, "GATT connect timed out; closing client")
-            closeGatt(g)
-            _state.value = ConnectionState.DISCONNECTED
+            failLink(g)
         }
     }
 
@@ -143,11 +142,14 @@ class ScooterBleService(private val context: Context) : FrameWriter {
     val bluetoothManager: BluetoothManager? =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
+    override val hasAdapter: Boolean get() = adapter != null
 
     // ---- lifecycle ----
 
+    override fun connect(address: String): Boolean = connect(address, GattConfig.DEFAULT)
+
     @SuppressLint("MissingPermission")
-    fun connect(address: String, config: GattConfig = GattConfig.DEFAULT): Boolean {
+    fun connect(address: String, config: GattConfig): Boolean {
         if (gatt != null) {
             if (_state.value == ConnectionState.CONNECTED ||
                 _state.value == ConnectionState.CONNECTING
@@ -197,7 +199,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun disconnect() {
+    override suspend fun disconnect() {
         // Suspend rather than plain fun: withLock is a suspend function, and a
         // non-suspend caller could not use it. Waiting here also guarantees no
         // write is in flight when the GATT client is closed.
@@ -239,6 +241,17 @@ class ScooterBleService(private val context: Context) : FrameWriter {
         discoveryAttempts = 0
         runCatching { g.close() }
             .onFailure { Log.w(TAG, "gatt close: ${it.message}") }
+    }
+
+    /**
+     * Close [g] and then publish DISCONNECTED, in that order: the shared ending
+     * of every path that gives up on a link. The binder's own
+     * `STATE_DISCONNECTED` branch publishes first and closes second, and so
+     * does not use this.
+     */
+    private fun failLink(g: BluetoothGatt) {
+        closeGatt(g)
+        _state.value = ConnectionState.DISCONNECTED
     }
 
     /**
@@ -326,8 +339,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
             // Timed out: the stack never answered. Fail the link loudly so
             // reconnect logic (not a wedged lock) owns recovery.
             Log.e(TAG, "write timed out after ${WRITE_TIMEOUT_MS}ms; closing link")
-            closeGatt(g)
-            _state.value = ConnectionState.DISCONNECTED
+            failLink(g)
             return@withLock false
         }
         if (ok) {
@@ -365,8 +377,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         Log.w(TAG, "GATT connect failed (status=$status)")
-                        closeGatt(g)
-                        _state.value = ConnectionState.DISCONNECTED
+                        failLink(g)
                         return
                     }
                     Log.i(TAG, "GATT connected (status=$status)")
@@ -389,8 +400,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                         // the link loudly instead of sitting CONNECTED with
                         // no write characteristic forever.
                         Log.e(TAG, "post-connect setup refused: ${e.message}")
-                        closeGatt(g)
-                        _state.value = ConnectionState.DISCONNECTED
+                        failLink(g)
                     }
                 }
 
@@ -422,8 +432,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                 resolveVerifiedService(g)
             } catch (e: SecurityException) {
                 Log.e(TAG, "service resolution refused: ${e.message}")
-                closeGatt(g)
-                _state.value = ConnectionState.DISCONNECTED
+                failLink(g)
                 return
             }
             if (svc == null) {
@@ -431,8 +440,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                 // is not there. Fail the link instead of sitting CONNECTED
                 // with no write characteristic forever.
                 Log.w(TAG, "no verified SmartXonnect service on ${g.device.address}")
-                closeGatt(g)
-                _state.value = ConnectionState.DISCONNECTED
+                failLink(g)
                 return
             }
             val ch = svc.getCharacteristic(UUID.fromString(Gatt.WRITE))
@@ -440,8 +448,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                 // Unreachable after resolveVerifiedService, but the compiler
                 // needs the check and an explicit refusal beats a crash.
                 Log.w(TAG, "write characteristic ${Gatt.WRITE} missing")
-                closeGatt(g)
-                _state.value = ConnectionState.DISCONNECTED
+                failLink(g)
                 return
             }
             writeChar = ch
@@ -457,8 +464,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
                 enableNotifications(g, svc)
             } catch (e: SecurityException) {
                 Log.e(TAG, "notification enable refused: ${e.message}")
-                closeGatt(g)
-                _state.value = ConnectionState.DISCONNECTED
+                failLink(g)
             }
         }
 
@@ -593,8 +599,7 @@ class ScooterBleService(private val context: Context) : FrameWriter {
             mainHandler.postDelayed({ startDiscovery(g) }, 500L * discoveryAttempts)
         } else {
             Log.w(TAG, "service discovery gave up after $discoveryAttempts attempts; closing link")
-            closeGatt(g)
-            _state.value = ConnectionState.DISCONNECTED
+            failLink(g)
         }
     }
 
