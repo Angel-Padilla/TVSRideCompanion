@@ -4,10 +4,10 @@
   <CurrentIssues>
     <ID>ComplexCondition:OsrmRoute.kt$RouteData$hintM != null &amp;&amp; cumulativeM[i + 1] &gt;= hintM - HINT_WINDOW_M &amp;&amp; cumulativeM[i] &lt;= hintM + HINT_WINDOW_M &amp;&amp; d &lt; localDist</ID>
     <ID>ComplexCondition:ScooterBleService.kt$ScooterBleService$writeChar == null &amp;&amp; gatt != null &amp;&amp; _state.value == ConnectionState.CONNECTED &amp;&amp; SystemClock.elapsedRealtime() &lt; deadline</ID>
+    <ID>CyclomaticComplexMethod:AppRoot.kt$@Composable internal fun AppRoot( state: AppState, actions: AppActions, scanner: ScooterScanner, pairing: ScooterPairing, )</ID>
     <ID>CyclomaticComplexMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
     <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( connection: ConnectionSnapshot, parked: ParkedInfo?, findMyEnabled: Boolean, vehicleModel: VehicleModel, navMirroring: Boolean, rideMode: Boolean, onFindMyChange: (Boolean) -&gt; Unit, onNavMirrorChange: (Boolean) -&gt; Unit, onStartNavigation: () -&gt; Unit, onOpenInAppNav: () -&gt; Unit, onRideModeChange: (Boolean) -&gt; Unit, onOpenOverview: () -&gt; Unit, onConnect: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:LogScreen.kt$@Composable fun LogScreen(modifier: Modifier = Modifier)</ID>
-    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$@Composable private fun AppRoot( autoConnect: Boolean, onFindMyChange: (String) -&gt; Unit, onNavMirrorChange: (String) -&gt; Unit, onScan: () -&gt; Unit, onDisconnect: () -&gt; Unit, onExit: () -&gt; Unit, onLeave: () -&gt; Unit, onOpenNotificationAccess: () -&gt; Unit, onAutoConnectChange: (Boolean) -&gt; Unit, hasNotificationAccess: Boolean, )</ID>
     <ID>CyclomaticComplexMethod:MapNavScreen.kt$@SuppressLint("MissingPermission") @Composable fun MapNavScreen(onClose: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>CyclomaticComplexMethod:MoreScreen.kt$@Composable private fun PackagePickerDialog( title: String, current: Set&lt;String&gt;, hints: List&lt;String&gt;, onAdd: (String) -&gt; Unit, onRemove: (String) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
@@ -23,7 +23,6 @@
     <ID>CyclomaticComplexMethod:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
     <ID>ForEachOnRange:Logger.kt$Logger$(2..FILE_KEEP) .map { File(dir, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
     <ID>ForEachOnRange:Logger.kt$Logger$1..FILE_KEEP</ID>
-    <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivity</ID>
     <ID>LongMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
     <ID>LongMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>LongMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
@@ -200,12 +199,12 @@
     <ID>ReturnCount:BootReceiver.kt$BootReceiver$override fun onReceive(context: Context, intent: Intent)</ID>
     <ID>ReturnCount:ClusterButtons.kt$MediaKeys$fun handle(command: Int): Boolean</ID>
     <ID>ReturnCount:ClusterFrames.kt$ClusterFrames$private fun truncateUtf8(text: String, maxBytes: Int): ByteArray</ID>
+    <ID>ReturnCount:CompanionAssociation.kt$CompanionAssociation$fun setUp(address: String, then: () -&gt; Unit = {}, force: Boolean = false)</ID>
+    <ID>ReturnCount:CompanionAssociation.kt$CompanionAssociation$private fun isAssociated(address: String): Boolean</ID>
     <ID>ReturnCount:Handshake.kt$Challenge$fun buildResponse( challengeFrame: ByteArray, key: ByteArray = HandshakeKey.OFFICIAL, ): ByteArray?</ID>
     <ID>ReturnCount:HomeScreen.kt$private fun openParkedLocation(context: android.content.Context, parked: ParkedInfo?): Boolean</ID>
     <ID>ReturnCount:Logger.kt$Logger.Companion$fun maskPiiFrame(bytes: ByteArray): ByteArray</ID>
     <ID>ReturnCount:LowFuelRule.kt$LowFuelRule$fun next(bars: Int?, maxBars: Int = 6): String?</ID>
-    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun isCompanionAssociated(address: String): Boolean</ID>
-    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun setUpCompanion(address: String, then: () -&gt; Unit = {}, force: Boolean = false)</ID>
     <ID>ReturnCount:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>ReturnCount:NavIconReader.kt$NavIconReader$fun read(context: Context, icon: Icon?, size: Int = ArrowGridClassifier.SIZE): IntArray?</ID>
     <ID>ReturnCount:NavParsing.kt$NavParsing$fun extractEtaMinutesAt(nowMinutes: Int, vararg texts: String?): Int</ID>
@@ -237,11 +236,11 @@
     <ID>SwallowedException:MapNavScreen.kt$e: SecurityException</ID>
     <ID>TooGenericExceptionCaught:Logger.kt$Logger$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MapNavScreen.kt$e: Exception</ID>
+    <ID>TooManyFunctions:AppViewModel.kt$AppViewModel : ViewModel</ID>
     <ID>TooManyFunctions:ClusterFrames.kt$ClusterFrames</ID>
     <ID>TooManyFunctions:JupiterFrames.kt$JupiterDriver : ProtocolDriver</ID>
     <ID>TooManyFunctions:Log.kt$Log</ID>
     <ID>TooManyFunctions:Logger.kt$Logger</ID>
-    <ID>TooManyFunctions:MainActivity.kt$MainActivity : AppCompatActivity</ID>
     <ID>TooManyFunctions:MapsNotificationListener.kt$MapsNotificationListener : NotificationListenerService</ID>
     <ID>TooManyFunctions:NtorqDriver.kt$NtorqDriver : ProtocolDriver</ID>
     <ID>TooManyFunctions:PacketBuilder.kt$PacketBuilder</ID>

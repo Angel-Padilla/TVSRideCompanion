@@ -303,15 +303,11 @@ fun MoreScreen(
         }
 
         item {
-            var mirrorCalls by remember { mutableStateOf(prefs.mirrorPhoneCalls) }
-            // Same resume-re-read as DozeCard: MainActivity's permission
-            // callback reverts the pref when a caller-ID permission is
-            // declined, and this switch must pick that up instead of
-            // keeping the optimistic On it was flipped with.
-            LifecycleResumeEffect(Unit) {
-                mirrorCalls = prefs.mirrorPhoneCalls
-                onPauseOrDispose { }
-            }
+            // Observed, not copied: the permission result reverts the pref
+            // when a caller-ID permission is declined, and this switch must
+            // pick that up instead of keeping the optimistic On it was
+            // flipped with.
+            val mirrorCalls by prefs.mirrorPhoneCallsFlow.collectAsStateWithLifecycle()
             var mirrorMessages by remember { mutableStateOf(prefs.mirrorMessages) }
             var anyApp by remember { mutableStateOf(prefs.mirrorAnyAppNotifications) }
             var mirrorText by remember { mutableStateOf(prefs.mirrorMessageText) }
@@ -334,7 +330,6 @@ fun MoreScreen(
                         AppSwitch(
                             checked = mirrorCalls,
                             onCheckedChange = {
-                                mirrorCalls = it
                                 prefs.mirrorPhoneCalls = it
                                 // Re-ask here: these were only in the
                                 // first-run batch, so declining once used
@@ -898,8 +893,9 @@ private fun DozeCard(prefs: RidePrefs) {
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val resumeOnBoot by prefs.resumeOnBootFlow.collectAsStateWithLifecycle()
                 AppSwitch(
-                    checked = prefs.resumeOnBoot,
+                    checked = resumeOnBoot,
                     onCheckedChange = { prefs.updateResumeOnBoot(it) },
                 )
                 Spacer(Modifier.size(12.dp))

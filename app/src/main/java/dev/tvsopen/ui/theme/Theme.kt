@@ -79,9 +79,6 @@ private val LightColors = lightColorScheme(
 data class TilePalette(
     val largeLeft: Color,
     val largeRight: Color,
-    val small1: Color,
-    val small2: Color,
-    val small3: Color,
     val neutral: Color,
     val accent: Color,
     val connected: Color,
@@ -90,9 +87,6 @@ data class TilePalette(
 private val LightTiles = TilePalette(
     largeLeft = Color(0xFFF7F7F7),
     largeRight = Color(0xFFF7F7F7),
-    small1 = Color(0xFFF7F7F7),
-    small2 = Color(0xFFF7F7F7),
-    small3 = Color(0xFFF7F7F7),
     neutral = Color(0xFFF7F7F7),
     accent = Color(0xFFF7F7F7),
     connected = Color(0xFF05B169),   // status dot
@@ -101,9 +95,6 @@ private val LightTiles = TilePalette(
 private val DarkTiles = TilePalette(
     largeLeft = Color(0xFF16181C),
     largeRight = Color(0xFF16181C),
-    small1 = Color(0xFF16181C),
-    small2 = Color(0xFF16181C),
-    small3 = Color(0xFF16181C),
     neutral = Color(0xFF16181C),
     accent = Color(0xFF16181C),
     connected = Color(0xFF05B169),   // status dot

@@ -7,35 +7,51 @@
 package dev.tvsopen.prefs
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * Process-wide settings store over one SharedPreferences file.
+ *
+ * [load] returns a single cached instance, so every caller (activity, service,
+ * receivers, notification listener) sees the same in-memory values. Settings
+ * the UI watches are additionally exposed as `StateFlow`s, seeded from disk at
+ * construction; every write goes through a setter here, which updates the flow
+ * and persists with `apply()` in the same call. Nothing else writes these keys,
+ * so the flow and the file cannot drift apart.
+ */
 class RidePrefs private constructor(private val ctx: Context) {
 
     private val sp = ctx.applicationContext
         .getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
-    /** Observable for Compose. */
-    var rideMode by mutableStateOf(sp.getBoolean(KEY_RIDE_MODE, false))
-        private set
+    private val _rideMode = MutableStateFlow(sp.getBoolean(KEY_RIDE_MODE, false))
+
+    /** Persisted ride-mode flag; the UI observes `Session.rideMode` instead. */
+    val rideMode: Boolean
+        get() = _rideMode.value
+
+    private val _resumeOnBoot = MutableStateFlow(sp.getBoolean(KEY_RESUME_BOOT, false))
 
     /** True when the user opted into reconnecting after a reboot. */
-    var resumeOnBoot by mutableStateOf(sp.getBoolean(KEY_RESUME_BOOT, false))
-        private set
+    val resumeOnBoot: Boolean
+        get() = _resumeOnBoot.value
+
+    val resumeOnBootFlow: StateFlow<Boolean> = _resumeOnBoot.asStateFlow()
 
     /**
-     * Named `updateX`, not `setX`: a `private set` on a delegated `var` already
-     * generates a `setX(Z)V` method, so a `fun setRideMode(Boolean)` collides
-     * with it at the JVM signature level and fails the build.
+     * Named `updateX` rather than a property setter: these values were once
+     * Compose-state delegates with a `private set`, and the existing call
+     * sites keep their spelling.
      */
     fun updateRideMode(on: Boolean) {
-        rideMode = on
+        _rideMode.value = on
         sp.edit().putBoolean(KEY_RIDE_MODE, on).apply()
     }
 
     fun updateResumeOnBoot(on: Boolean) {
-        resumeOnBoot = on
+        _resumeOnBoot.value = on
         sp.edit().putBoolean(KEY_RESUME_BOOT, on).apply()
     }
 
@@ -69,15 +85,35 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getBoolean(KEY_ONLY_SMART_XONNECT, false)
         set(value) { sp.edit().putBoolean(KEY_ONLY_SMART_XONNECT, value).apply() }
 
+    private val _navigationMirroring =
+        MutableStateFlow(sp.getBoolean(KEY_NAVIGATION_MIRRORING, true))
+
     /** Navigation mirroring is the product default; preserve an explicit opt-out. */
     var navigationMirroring: Boolean
-        get() = sp.getBoolean(KEY_NAVIGATION_MIRRORING, true)
-        set(value) { sp.edit().putBoolean(KEY_NAVIGATION_MIRRORING, value).apply() }
+        get() = _navigationMirroring.value
+        set(value) {
+            _navigationMirroring.value = value
+            sp.edit().putBoolean(KEY_NAVIGATION_MIRRORING, value).apply()
+        }
 
-    /** Mirror incoming phone calls to the cluster (caller name/number). */
+    val navigationMirroringFlow: StateFlow<Boolean> = _navigationMirroring.asStateFlow()
+
+    private val _mirrorPhoneCalls = MutableStateFlow(sp.getBoolean(KEY_MIRROR_PHONE_CALLS, true))
+
+    /**
+     * Mirror incoming phone calls to the cluster (caller name/number).
+     *
+     * Observable because it has a second writer besides its switch: the
+     * permission result reverts it when a caller-ID permission is declined.
+     */
     var mirrorPhoneCalls: Boolean
-        get() = sp.getBoolean(KEY_MIRROR_PHONE_CALLS, true)
-        set(value) { sp.edit().putBoolean(KEY_MIRROR_PHONE_CALLS, value).apply() }
+        get() = _mirrorPhoneCalls.value
+        set(value) {
+            _mirrorPhoneCalls.value = value
+            sp.edit().putBoolean(KEY_MIRROR_PHONE_CALLS, value).apply()
+        }
+
+    val mirrorPhoneCallsFlow: StateFlow<Boolean> = _mirrorPhoneCalls.asStateFlow()
 
     /** Extra maps packages the rider added in More, beyond the built-in list. */
     var extraMapsPackages: Set<String>
@@ -109,22 +145,41 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getBoolean(KEY_MIRROR_CALL_DETAILS, false)
         set(value) { sp.edit().putBoolean(KEY_MIRROR_CALL_DETAILS, value).apply() }
 
+    private val _homeCardsOverride = MutableStateFlow(
+        if (sp.contains(KEY_HOME_CARDS)) {
+            sp.getStringSet(KEY_HOME_CARDS, emptySet())?.toSet() ?: emptySet()
+        } else {
+            null
+        },
+    )
+
     /** User override for Home cards; null means use the model defaults. */
     var homeCardsOverride: Set<String>?
-        get() = if (sp.contains(KEY_HOME_CARDS))
-            sp.getStringSet(KEY_HOME_CARDS, emptySet()) ?: emptySet()
-        else null
+        get() = _homeCardsOverride.value
         set(value) {
+            // A copy: the set handed to putStringSet must not be mutated
+            // later, and the flow must not share an instance with the caller.
+            val stored = value?.toSet()
+            _homeCardsOverride.value = stored
             sp.edit().apply {
-                if (value == null) remove(KEY_HOME_CARDS)
-                else putStringSet(KEY_HOME_CARDS, value)
+                if (stored == null) remove(KEY_HOME_CARDS)
+                else putStringSet(KEY_HOME_CARDS, stored)
             }.apply()
         }
 
+    val homeCardsOverrideFlow: StateFlow<Set<String>?> = _homeCardsOverride.asStateFlow()
+
+    private val _autoConnect = MutableStateFlow(sp.getBoolean(KEY_AUTO_CONNECT, false))
+
     /** Opt-in: connect when Android sees the associated vehicle in range. */
     var autoConnect: Boolean
-        get() = sp.getBoolean(KEY_AUTO_CONNECT, false)
-        set(value) { sp.edit().putBoolean(KEY_AUTO_CONNECT, value).apply() }
+        get() = _autoConnect.value
+        set(value) {
+            _autoConnect.value = value
+            sp.edit().putBoolean(KEY_AUTO_CONNECT, value).apply()
+        }
+
+    val autoConnectFlow: StateFlow<Boolean> = _autoConnect.asStateFlow()
 
     /** Address currently watched through CompanionDeviceManager. */
     var observedCompanion: String?
@@ -136,12 +191,16 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getStringSet(KEY_COMPANION_ASKED, emptySet()) ?: emptySet()
         set(value) { sp.edit().putStringSet(KEY_COMPANION_ASKED, value).apply() }
 
+    private val _keepScreenOn = MutableStateFlow(sp.getBoolean(KEY_KEEP_SCREEN_ON, false))
+
     /** Keep the screen awake while the app is open — for testing only. */
-    var keepScreenOn by mutableStateOf(sp.getBoolean(KEY_KEEP_SCREEN_ON, false))
-        private set
+    val keepScreenOn: Boolean
+        get() = _keepScreenOn.value
+
+    val keepScreenOnFlow: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
 
     fun updateKeepScreenOn(on: Boolean) {
-        keepScreenOn = on
+        _keepScreenOn.value = on
         sp.edit().putBoolean(KEY_KEEP_SCREEN_ON, on).apply()
     }
 
@@ -150,30 +209,38 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getBoolean(KEY_MIRROR_MESSAGES, false)
         set(value) { sp.edit().putBoolean(KEY_MIRROR_MESSAGES, value).apply() }
 
-    /**
-     * Local profile name; observable so the More footer updates on
-     * save/clear without waiting for an unrelated recomposition.
-     */
-    var riderName by mutableStateOf(sp.getString(KEY_RIDER_NAME, null))
-        private set
+    private val _riderName = MutableStateFlow(sp.getString(KEY_RIDER_NAME, null))
+
+    /** Local profile name, sent to the cluster as its greeting. */
+    val riderName: String?
+        get() = _riderName.value
+
+    /** Observable so the More footer updates on save/clear. */
+    val riderNameFlow: StateFlow<String?> = _riderName.asStateFlow()
 
     fun updateRiderName(value: String?) {
         val trimmed = value?.trim()?.takeIf { it.isNotEmpty() }
-        riderName = trimmed
+        _riderName.value = trimmed
         sp.edit().apply {
             if (trimmed == null) remove(KEY_RIDER_NAME) else putString(KEY_RIDER_NAME, trimmed)
         }.apply()
     }
 
+    private val _findMyEnabled = MutableStateFlow(sp.getBoolean(KEY_FIND_MY_ENABLED, false))
+
     /**
-     * Find-my-scooter toggle, persisted so the service can re-sync it on
-     * every CONNECTED (a toggle made while disconnected must not vanish).
+     * Find-my-scooter toggle, persisted so the UI can re-sync it on every
+     * CONNECTED (a toggle made while disconnected must not vanish). The
+     * service does not read it: each connect builds a fresh bridge with
+     * find-my off, and the activity replays this value onto it.
      */
-    var findMyEnabled by mutableStateOf(sp.getBoolean(KEY_FIND_MY_ENABLED, false))
-        private set
+    val findMyEnabled: Boolean
+        get() = _findMyEnabled.value
+
+    val findMyEnabledFlow: StateFlow<Boolean> = _findMyEnabled.asStateFlow()
 
     fun updateFindMyEnabled(on: Boolean) {
-        findMyEnabled = on
+        _findMyEnabled.value = on
         sp.edit().putBoolean(KEY_FIND_MY_ENABLED, on).apply()
     }
 

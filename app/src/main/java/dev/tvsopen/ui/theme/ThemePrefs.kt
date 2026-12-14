@@ -53,16 +53,5 @@ object ThemePrefs {
             .edit().putString(KEY, next.name).apply()
     }
 
-    /** Cycles Light -> Dark -> Auto. Used by the one-tap button. */
-    fun cycle(ctx: Context): ThemeMode {
-        val next = when (mode) {
-            ThemeMode.LIGHT -> ThemeMode.DARK
-            ThemeMode.DARK -> ThemeMode.AUTO
-            ThemeMode.AUTO -> ThemeMode.LIGHT
-        }
-        set(ctx, next)
-        return next
-    }
-
     private const val PREFS = "tvsride"
 }

@@ -1,5 +1,7 @@
 package dev.tvsopen.ui
 
+import dev.tvsopen.ui.app.Tab
+
 /** What a system Back press should do, given where the rider is. */
 internal enum class BackAction { CLOSE_SCAN, GO_HOME, ASK_EXIT }
 
@@ -11,12 +13,9 @@ internal enum class BackAction { CLOSE_SCAN, GO_HOME, ASK_EXIT }
  * cycle Home and dialog and cannot stop the ride service by accident.
  */
 internal object BackNavigation {
-    /** Must match the first item of the bottom bar in `AppRoot`. */
-    const val HOME_TAB = 0
-
-    fun decide(scanning: Boolean, tab: Int): BackAction = when {
+    fun decide(scanning: Boolean, tab: Tab): BackAction = when {
         scanning -> BackAction.CLOSE_SCAN
-        tab != HOME_TAB -> BackAction.GO_HOME
+        tab != Tab.HOME -> BackAction.GO_HOME
         else -> BackAction.ASK_EXIT
     }
 }

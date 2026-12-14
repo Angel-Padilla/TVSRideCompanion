@@ -96,9 +96,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val connected = connection.state == ConnectionState.CONNECTED
-    val ctx0 = LocalContext.current
+    val ctx = LocalContext.current
+    val cardsOverride by remember(ctx) { RidePrefs.load(ctx).homeCardsOverrideFlow }
+        .collectAsStateWithLifecycle()
     val visibleCards = HomeCard.supported(vehicleModel).let { supported ->
-        val override = RidePrefs.load(ctx0).homeCardsOverride
+        val override = cardsOverride
             ?.let { HomeCard.fromKeys(it) }
             ?: HomeCard.defaults(vehicleModel)
         override intersect supported
@@ -117,8 +119,6 @@ fun HomeScreen(
         // updated per navigation step, and a root collection recomposed every
         // tab on each step even while the rider was reading the Log tab.
         HudNavigationSection()
-
-        val ctx = LocalContext.current
 
         if (shows(HomeCard.SHORTCUTS)) {
             Spacer(Modifier.height(20.dp))
