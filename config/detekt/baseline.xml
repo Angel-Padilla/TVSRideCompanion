@@ -5,7 +5,7 @@
     <ID>ComplexCondition:OsrmRoute.kt$RouteData$hintM != null &amp;&amp; cumulativeM[i + 1] &gt;= hintM - HINT_WINDOW_M &amp;&amp; cumulativeM[i] &lt;= hintM + HINT_WINDOW_M &amp;&amp; d &lt; localDist</ID>
     <ID>ComplexCondition:ScooterBleService.kt$ScooterBleService$writeChar == null &amp;&amp; gatt != null &amp;&amp; _state.value == ConnectionState.CONNECTED &amp;&amp; SystemClock.elapsedRealtime() &lt; deadline</ID>
     <ID>CyclomaticComplexMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
-    <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( connection: ConnectionState1, parked: ParkedInfo?, findMyEnabled: Boolean, vehicleModel: VehicleModel, navMirroring: Boolean, rideMode: Boolean, onFindMyChange: (Boolean) -&gt; Unit, onNavMirrorChange: (Boolean) -&gt; Unit, onStartNavigation: () -&gt; Unit, onOpenInAppNav: () -&gt; Unit, onRideModeChange: (Boolean) -&gt; Unit, onOpenOverview: () -&gt; Unit, onConnect: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
+    <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( connection: ConnectionSnapshot, parked: ParkedInfo?, findMyEnabled: Boolean, vehicleModel: VehicleModel, navMirroring: Boolean, rideMode: Boolean, onFindMyChange: (Boolean) -&gt; Unit, onNavMirrorChange: (Boolean) -&gt; Unit, onStartNavigation: () -&gt; Unit, onOpenInAppNav: () -&gt; Unit, onRideModeChange: (Boolean) -&gt; Unit, onOpenOverview: () -&gt; Unit, onConnect: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:LogScreen.kt$@Composable fun LogScreen(modifier: Modifier = Modifier)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$@Composable private fun AppRoot( autoConnect: Boolean, onFindMyChange: (String) -&gt; Unit, onNavMirrorChange: (String) -&gt; Unit, onScan: () -&gt; Unit, onDisconnect: () -&gt; Unit, onExit: () -&gt; Unit, onLeave: () -&gt; Unit, onOpenNotificationAccess: () -&gt; Unit, onAutoConnectChange: (Boolean) -&gt; Unit, hasNotificationAccess: Boolean, )</ID>
     <ID>CyclomaticComplexMethod:MapNavScreen.kt$@SuppressLint("MissingPermission") @Composable fun MapNavScreen(onClose: () -&gt; Unit)</ID>
@@ -19,7 +19,7 @@
     <ID>CyclomaticComplexMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
     <ID>CyclomaticComplexMethod:ScanScreen.kt$@Composable fun ScanScreen( scanner: ScooterScanner, pairing: ScooterPairing, lastModelId: String?, onPick: (address: String, model: VehicleModel) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:ScooterBleService.kt$ScooterBleService$suspend fun write(bytes: ByteArray): Boolean</ID>
-    <ID>CyclomaticComplexMethod:Session.kt$Session$fun onFrame(frame: DecodedFrame)</ID>
+    <ID>CyclomaticComplexMethod:Session.kt$internal fun Telemetry.reduce( frame: DecodedFrame, fuelLowNibble: Boolean, nowMillis: Long, ): Telemetry</ID>
     <ID>CyclomaticComplexMethod:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
     <ID>ForEachOnRange:Log.kt$Log$(2..FILE_KEEP) .map { File(source.parentFile, "tvsride.$it.log") } .filter { it.exists() } .sortedByDescending { it.name }</ID>
     <ID>ForEachOnRange:Log.kt$Log$1..FILE_KEEP</ID>
@@ -28,7 +28,6 @@
     <ID>LongMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>LongMethod:NavigationBridge.kt$NavigationBridge$fun startNavigation()</ID>
     <ID>LongMethod:RideService.kt$RideService$fun connect(address: String, model: VehicleModel): Boolean</ID>
-    <ID>LongMethod:Session.kt$Session$fun onFrame(frame: DecodedFrame)</ID>
     <ID>LongParameterList:JupiterFrameTest.kt$JupiterFrameTest$(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int)</ID>
     <ID>LongParameterList:Keepalive.kt$Keepalive$( state: DashState, missedCalls: Int = 0, /** * Overspeed-alert limit in km/h at byte 3. Jupiter's official sender * writes 120 by default (70 for Zest); the Ntorq sender leaves it zero * unless the rider configured an alert, so the default here stays 0. */ overspeedLimitKph: Int = 0, /** * Ambient temperature at byte 4 as `value + 40`. Null leaves the byte * zero, which is what our Ntorq transcription of the official builder * contains; the Jupiter sender puts the ambient temperature (or 0 C, * i.e. 40, when unknown) there. */ ambientTempC: Int? = null, /** * Byte 5. The Ntorq (U399) sender writes 2; the Jupiter sender * writes 0 there. */ byte5: Int = 2, /** * Byte 11 network type. Null leaves the byte zero (the Ntorq * transcription); the Jupiter sender carries [DashState.networkCode]. */ networkCode: Int? = null, /** * Byte 4 value used when [ambientTempC] is null. The Jupiter sender * writes 40 (0 °C + 40) for "unknown"; the Ntorq builder writes 0. */ ambientUnknownByte: Int = 0, /** Injectable for tests; defaults to the device's current time. */ calendar: Calendar = Calendar.getInstance(), )</ID>
     <ID>LongParameterList:KeepaliveClockTest.kt$KeepaliveClockTest$( y: Int, mo: Int, d: Int, h24: Int, mi: Int, s: Int, tz: String = "UTC", )</ID>
@@ -50,13 +49,6 @@
     <ID>MagicNumber:ClusterButtons.kt$MediaKeys$5</ID>
     <ID>MagicNumber:ClusterButtons.kt$MediaKeys$6</ID>
     <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x04</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x22</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x43</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x50</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x53</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x5A</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x60</ID>
-    <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x73</ID>
     <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0x80</ID>
     <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0xC0</ID>
     <ID>MagicNumber:ClusterFrames.kt$ClusterFrames$0xFF</ID>
@@ -84,17 +76,11 @@
     <ID>MagicNumber:Handshake.kt$Challenge$0xFF</ID>
     <ID>MagicNumber:Handshake.kt$Challenge$16</ID>
     <ID>MagicNumber:Handshake.kt$Challenge$18</ID>
-    <ID>MagicNumber:Handshake.kt$Challenge$19</ID>
-    <ID>MagicNumber:Handshake.kt$Challenge$20</ID>
     <ID>MagicNumber:HomeScreen.kt$1000</ID>
     <ID>MagicNumber:HomeScreen.kt$24</ID>
     <ID>MagicNumber:HomeScreen.kt$3_000L</ID>
     <ID>MagicNumber:HomeScreen.kt$60</ID>
     <ID>MagicNumber:HomeScreen.kt$60_000</ID>
-    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$0xFF</ID>
-    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$18</ID>
-    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$255</ID>
-    <ID>MagicNumber:JupiterFrames.kt$JupiterDriver$256</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$10</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$100</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$11</ID>
@@ -103,7 +89,6 @@
     <ID>MagicNumber:Keepalive.kt$Keepalive$14</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$16</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$17</ID>
-    <ID>MagicNumber:Keepalive.kt$Keepalive$19</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$215</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$255</ID>
     <ID>MagicNumber:Keepalive.kt$Keepalive$3</ID>
@@ -191,9 +176,6 @@
     <ID>MagicNumber:NtorqDriver.kt$FieldSpec$0xFF</ID>
     <ID>MagicNumber:NtorqDriver.kt$FieldSpec$8</ID>
     <ID>MagicNumber:NtorqDriver.kt$FrameLayout$0xFF</ID>
-    <ID>MagicNumber:NtorqDriver.kt$FrameLayout$19</ID>
-    <ID>MagicNumber:NtorqDriver.kt$FrameLayout$20</ID>
-    <ID>MagicNumber:NtorqDriver.kt$NtorqDriver$0xFF</ID>
     <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$19</ID>
     <ID>MagicNumber:NtorqDriver.kt$NtorqFrames$3</ID>
     <ID>MagicNumber:OsrmRoute.kt$15</ID>
@@ -219,7 +201,6 @@
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$11</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$12</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$16</ID>
-    <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$19</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$3</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$4</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$5</ID>
@@ -228,8 +209,6 @@
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$8</ID>
     <ID>MagicNumber:PacketBuilder.kt$PacketBuilder$9</ID>
     <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$0xFF</ID>
-    <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$19</ID>
-    <ID>MagicNumber:ProtocolDriver.kt$GenericDriver$20</ID>
     <ID>MagicNumber:RideLog.kt$Ride$60_000L</ID>
     <ID>MagicNumber:RideLog.kt$RideLog$10</ID>
     <ID>MagicNumber:RidePrefs.kt$RidePrefs$5</ID>
@@ -247,12 +226,14 @@
     <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0x9B</ID>
     <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$0xFF</ID>
     <ID>MagicNumber:ScooterBleService.kt$ScooterBleService.Companion$3</ID>
-    <ID>MagicNumber:Session.kt$Session$0x04</ID>
+    <ID>MagicNumber:Session.kt$0x04</ID>
+    <ID>MagicNumber:Session.kt$0x10</ID>
+    <ID>MagicNumber:Session.kt$0x11</ID>
+    <ID>MagicNumber:Session.kt$0x18</ID>
+    <ID>MagicNumber:Session.kt$0x19</ID>
+    <ID>MagicNumber:Session.kt$10.0</ID>
     <ID>MagicNumber:Session.kt$Session$0x10</ID>
-    <ID>MagicNumber:Session.kt$Session$0x11</ID>
     <ID>MagicNumber:Session.kt$Session$0x18</ID>
-    <ID>MagicNumber:Session.kt$Session$0x19</ID>
-    <ID>MagicNumber:Session.kt$Session$10.0</ID>
     <ID>MagicNumber:VoiceGuide.kt$150</ID>
     <ID>MagicNumber:VoiceGuide.kt$350</ID>
     <ID>MagicNumber:VoiceGuide.kt$60</ID>
@@ -273,13 +254,11 @@
     <ID>MemberNameEqualsClassName:Log.kt$Log$fun log(level: Level, tag: String, message: String, t: Throwable? = null)</ID>
     <ID>NewLineAtEndOfFile:BootReceiver.kt$dev.tvsopen.transport.BootReceiver.kt</ID>
     <ID>NewLineAtEndOfFile:ClusterButtons.kt$dev.tvsopen.transport.ClusterButtons.kt</ID>
-    <ID>NewLineAtEndOfFile:Constants.kt$dev.tvsopen.protocol.Constants.kt</ID>
     <ID>NewLineAtEndOfFile:FieldReadTest.kt$dev.tvsopen.protocol.FieldReadTest.kt</ID>
     <ID>NewLineAtEndOfFile:Handshake.kt$dev.tvsopen.protocol.Handshake.kt</ID>
     <ID>NewLineAtEndOfFile:JupiterFrameTest.kt$dev.tvsopen.protocol.JupiterFrameTest.kt</ID>
     <ID>NewLineAtEndOfFile:JupiterFrames.kt$dev.tvsopen.protocol.JupiterFrames.kt</ID>
     <ID>NewLineAtEndOfFile:Log.kt$dev.tvsopen.log.Log.kt</ID>
-    <ID>NewLineAtEndOfFile:NtorqDriver.kt$dev.tvsopen.protocol.NtorqDriver.kt</ID>
     <ID>NewLineAtEndOfFile:Nucleus.kt$dev.tvsopen.Nucleus.kt</ID>
     <ID>NewLineAtEndOfFile:Pictogram.kt$dev.tvsopen.protocol.Pictogram.kt</ID>
     <ID>NewLineAtEndOfFile:ProtocolDriver.kt$dev.tvsopen.protocol.ProtocolDriver.kt</ID>

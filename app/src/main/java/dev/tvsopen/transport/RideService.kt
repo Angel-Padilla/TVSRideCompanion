@@ -123,19 +123,8 @@ class RideService : android.app.Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // Drivers register in MainActivity.onCreate, but this service also
-        // starts with no activity at all — boot receiver, companion
-        // presence, sticky restart after process death. Without this the
-        // registry is empty in those processes and every model resolves
-        // to GenericDriver (connects, streams raw frames, decodes
-        // nothing). Registration dedupes by model, so the activity's own
-        // init() call stays harmless.
-        Nucleus.init()
-        // Logs go to the app's own files so a crash can still be diagnosed.
-        Log.enableFileSink(java.io.File(filesDir, "logs"))
-        // Ride history must be available even when the service is started
-        // from boot or companion presence with no Activity in front.
-        Session.attachRideLog(applicationContext)
+        // The log file sink and the ride log are attached in TvsApp.onCreate,
+        // which has always run by the time any component is created.
         val appVersion = runCatching {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0).versionName

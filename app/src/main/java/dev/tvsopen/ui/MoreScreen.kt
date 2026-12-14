@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun MoreScreen(
-    connection: dev.tvsopen.session.ConnectionState1,
+    connection: dev.tvsopen.session.ConnectionSnapshot,
     vehicleModel: VehicleModel,
     riderName: String?,
     onRiderNameChange: (String?) -> Unit,

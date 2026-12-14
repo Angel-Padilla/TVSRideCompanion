@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /**
  * Live telemetry, derived from decoded inbound frames.
@@ -84,6 +85,106 @@ data class Telemetry(
     }
 }
 
+/**
+ * Fold one decoded frame into a telemetry snapshot. Pure: no global state, no
+ * clock, no Android types, so it is safe inside `MutableStateFlow.update`
+ * (which may re-run it) and testable against literal frames.
+ *
+ * Only fields the frame actually carries are overwritten, so a slow frame
+ * (say `0x19`, once a second) does not blank values that arrived with the
+ * fast `0x10` stream. The one exception is [Telemetry.fuelBars], which a
+ * `0x10` frame always replaces - see the comment at its assignment.
+ *
+ * [fuelLowNibble] is the connected driver's `Capabilities.fuelLowNibble`;
+ * [nowMillis] becomes [Telemetry.lastFrameAt] for every frame, known or not.
+ */
+internal fun Telemetry.reduce(
+    frame: DecodedFrame,
+    fuelLowNibble: Boolean,
+    nowMillis: Long,
+): Telemetry {
+    val cur = this
+    val now = nowMillis
+
+    // Raw integer divided once, here, into a Double — never an Int, so a
+    // 7.3 s 0-60 run does not become 7, and a 3098.0 km odometer does not
+    // become 3098 and then 309. (It did both of those before the driver
+    // stopped pre-scaling in decode.)
+    fun scaled(name: Field, div: Double): Double? =
+        frame.field(name)?.let { it / div }
+
+    return when (frame.dataId) {
+        0x10 -> cur.copy(
+            speedKmh = frame.field(Field.SPEED)?.toInt() ?: cur.speedKmh,
+            odometerKm = scaled(Field.ODOMETER, 10.0) ?: cur.odometerKm,
+            // Baseline for "this connection", from the first frame that
+            // carries an odometer — see onConnection, which clears it.
+            odometerAtConnectKm = cur.odometerAtConnectKm
+                ?: scaled(Field.ODOMETER, 10.0),
+            // Fuel is the low nibble of index 6 — that is exactly what the
+            // official app does (NtorqSpeedOMeter1.getFuelLevel takes the last
+            // hex character), and this app matches it. The decode is right;
+            // the bar interpretation is not.
+            //
+            // The cluster's own gauge has SIX bars per TVS's manual, and the
+            // raw value transmitted while the dash was photographed reading
+            // FUEL EMPTY was 7. A six-bar gauge cannot represent 7, so 7 is
+            // not a bar count. Clamping it to 6 — what this used to do —
+            // displayed a FULL tank on an empty one.
+            //
+            // So an out-of-range value is dropped rather than clamped, and
+            // the gauge says so. A genuine 0..6 still renders normally.
+            // Note the absence of `?: cur.fuelBars`: a rejected reading has
+            // to clear the previous one, not leave a stale level on screen.
+            fuelBars = frame.field(Field.FUEL_LEVEL)?.toInt()
+                ?.let { if (fuelLowNibble) it and 0x0F else it }
+                ?.takeIf { it in 0..Telemetry.FUEL_BAR_MAX },
+            averageSpeedKmh = frame.field(Field.AVERAGE_SPEED)?.toInt() ?: cur.averageSpeedKmh,
+            tripStatus = frame.field(Field.TRIP_STATUS)?.toInt() ?: cur.tripStatus,
+            topSpeedKmh = frame.field(Field.TOP_SPEED)?.toInt() ?: cur.topSpeedKmh,
+            throttlePercent = scaled(Field.THROTTLE_POSITION, 2.0)?.toInt()
+                ?: cur.throttlePercent,
+            timeTo60Sec = scaled(Field.TIME_60KMPH, 10.0)
+                ?: cur.timeTo60Sec,
+            tripFMeters = scaled(Field.TRIP_F_METER, 10.0)?.toInt() ?: cur.tripFMeters,
+            engineRpm = frame.field(Field.ENGINE_RPM)?.toInt() ?: cur.engineRpm,
+            lastFrameAt = now,
+        )
+
+        0x11 -> cur.copy(
+            serviceDue = (frame.field(Field.SERVICE_REMINDER)?.toInt()?.let { it != 0 })
+                ?: cur.serviceDue,
+            milOn = (frame.field(Field.VEHICLE_DIAGNOSTICS)?.toInt()
+                ?.let { (it and 0x04) != 0 }) ?: cur.milOn,
+            milBlinkCode = frame.field(Field.MIL_BLINK_CODE)?.toInt()
+                ?: cur.milBlinkCode,
+            softwareVersion = frame.field(Field.SOFTWARE_VERSION)?.toInt()
+                ?.let { "0x%X".format(it) } ?: cur.softwareVersion,
+            lastFrameAt = now,
+        )
+
+        0x19 -> cur.copy(
+            avgEconomyKmpl = frame.field(Field.AVERAGE_FUEL_ECONOMY)?.toInt()
+                ?: cur.avgEconomyKmpl,
+            instantEconomyKmpl = frame.field(Field.INSTANTANEOUS_FUEL_ECONOMY)?.toInt()
+                ?: cur.instantEconomyKmpl,
+            distanceToEmptyKm = frame.field(Field.DISTANCE_TO_EMPTY)?.toInt()
+                ?: cur.distanceToEmptyKm,
+            lastFrameAt = now,
+        )
+
+        // 0x16 carries these only on the Ntorq 150 TFT, whose cluster sends
+        // no 0x18; every other model has no 0x16 layout, so both stay null.
+        0x18, NtorqFrames.TFT_16.dataId -> cur.copy(
+            engineTempC = frame.field(Field.ENGINE_TEMPRATURE)?.toInt() ?: cur.engineTempC,
+            batteryVoltage = frame.field(Field.BATTERY_VOLTAGE)?.toInt() ?: cur.batteryVoltage,
+            lastFrameAt = now,
+        )
+
+        else -> cur.copy(lastFrameAt = now)
+    }
+}
+
 /** What the cluster is displaying right now. */
 data class HudState(
     val active: Boolean = false,
@@ -114,7 +215,7 @@ data class ClusterAlert(
     enum class Kind { CALL, MESSAGE }
 }
 
-data class ConnectionState1(
+data class ConnectionSnapshot(
     val state: ConnectionState = ConnectionState.DISCONNECTED,
     val model: VehicleModel = VehicleModel.UNKNOWN,
     val address: String? = null,
@@ -143,6 +244,14 @@ data class ParkedInfo(
  */
 object Session {
 
+    /**
+     * Serialises every mutating entry point that is more than one atomic flow
+     * write. Frames and link-state changes arrive from the main thread and
+     * from IO collectors; `ThermalSession`, `LowFuelRule` and `RideLog` are
+     * plain unsynchronised objects, and connect/disconnect are check-then-set.
+     */
+    private val lock = Any()
+
     private val _telemetry = MutableStateFlow(Telemetry())
     val telemetry: StateFlow<Telemetry> = _telemetry.asStateFlow()
 
@@ -161,8 +270,8 @@ object Session {
     private val _lowFuelAlert = MutableStateFlow<String?>(null)
     val lowFuelAlert: StateFlow<String?> = _lowFuelAlert.asStateFlow()
 
-    private val _connection = MutableStateFlow(ConnectionState1())
-    val connection: StateFlow<ConnectionState1> = _connection.asStateFlow()
+    private val _connection = MutableStateFlow(ConnectionSnapshot())
+    val connection: StateFlow<ConnectionSnapshot> = _connection.asStateFlow()
 
     private val _parked = MutableStateFlow<ParkedInfo?>(null)
     val parked: StateFlow<ParkedInfo?> = _parked.asStateFlow()
@@ -171,7 +280,7 @@ object Session {
     val rideMode: StateFlow<Boolean> = _rideMode.asStateFlow()
 
     /**
-     * Local ride log, created once the Activity supplies a Context.
+     * Local ride log, created once `TvsApp` supplies a Context.
      *
      * Nullable rather than injected so `Session` stays usable from a
      * BroadcastReceiver that has no Activity to construct it with.
@@ -190,7 +299,7 @@ object Session {
 
     fun attachRideLog(context: android.content.Context) {
         if (rideLog != null) return
-        synchronized(this) {
+        synchronized(lock) {
             if (rideLog != null) return
             val log = RideLog(context)
             rideLog = log
@@ -227,7 +336,7 @@ object Session {
         }
     }
 
-    fun reset() {
+    fun reset() = synchronized(lock) {
         _telemetry.value = Telemetry()
         _hud.value = HudState()
     }
@@ -242,7 +351,11 @@ object Session {
         _totalRideDistanceKm.value = log.totalDistanceKm
     }
 
-    fun onConnection(state: ConnectionState, model: VehicleModel, address: String?) {
+    fun onConnection(
+        state: ConnectionState,
+        model: VehicleModel,
+        address: String?,
+    ) = synchronized(lock) {
         val previous = _connection.value
         val wasConnected = previous.state == ConnectionState.CONNECTED
         val isConnected = state == ConnectionState.CONNECTED
@@ -267,107 +380,26 @@ object Session {
             syncRideFlows()
         }
 
-        _connection.value = ConnectionState1(state, model, address)
+        _connection.value = ConnectionSnapshot(state, model, address)
     }
 
     /**
-     * Fold one decoded frame into the telemetry snapshot.
-     *
-     * Only fields the frame actually carries are overwritten, so a slow frame
-     * (say `0x19`, once a second) does not blank values that arrived with the
-     * fast `0x10` stream.
+     * Fold one decoded frame into the telemetry snapshot ([reduce]) and run
+     * the rules that hang off it: ride distance, low fuel, thermal.
      */
-    fun onFrame(frame: DecodedFrame) {
+    fun onFrame(frame: DecodedFrame) = synchronized(lock) {
         val now = System.currentTimeMillis()
 
-        // Raw integer divided once, here, into a Double — never an Int, so a
-        // 7.3 s 0-60 run does not become 7, and a 3098.0 km odometer does not
-        // become 3098 and then 309. (It did both of those before the driver
-        // stopped pre-scaling in decode.)
-        fun scaled(name: Field, div: Double): Double? =
-            frame.field(name)?.let { it / div }
-
-        val cur = _telemetry.value
         // The fuel byte's meaning is model-gated: the 125 family extracts the
         // low nibble, the 110 family passes the raw byte through (dex-verified
         // split behind JUPITER_U566). Read it from the current driver rather
         // than hardcoding the Ntorq rule for every model.
         val fuelLowNibble = DriverRegistry.forModel(_connection.value.model)
             .capabilities.fuelLowNibble
-        val updated = when (frame.dataId) {
-            0x10 -> cur.copy(
-                speedKmh = frame.field(Field.SPEED)?.toInt() ?: cur.speedKmh,
-                odometerKm = scaled(Field.ODOMETER, 10.0) ?: cur.odometerKm,
-                // Baseline for "this connection", from the first frame that
-                // carries an odometer — see onConnection, which clears it.
-                odometerAtConnectKm = cur.odometerAtConnectKm
-                    ?: scaled(Field.ODOMETER, 10.0),
-                // Fuel is the low nibble of index 6 — that is exactly what the
-                // official app does (NtorqSpeedOMeter1.getFuelLevel takes the last
-                // hex character), and this app matches it. The decode is right;
-                // the bar interpretation is not.
-                //
-                // The cluster's own gauge has SIX bars per TVS's manual, and the
-                // raw value transmitted while the dash was photographed reading
-                // FUEL EMPTY was 7. A six-bar gauge cannot represent 7, so 7 is
-                // not a bar count. Clamping it to 6 — what this used to do —
-                // displayed a FULL tank on an empty one.
-                //
-                // So an out-of-range value is dropped rather than clamped, and
-                // the gauge says so. A genuine 0..6 still renders normally.
-                // Note the absence of `?: cur.fuelBars`: a rejected reading has
-                // to clear the previous one, not leave a stale level on screen.
-                fuelBars = frame.field(Field.FUEL_LEVEL)?.toInt()
-                    ?.let { if (fuelLowNibble) it and 0x0F else it }
-                    ?.takeIf { it in 0..Telemetry.FUEL_BAR_MAX },
-                averageSpeedKmh = frame.field(Field.AVERAGE_SPEED)?.toInt() ?: cur.averageSpeedKmh,
-                tripStatus = frame.field(Field.TRIP_STATUS)?.toInt() ?: cur.tripStatus,
-                topSpeedKmh = frame.field(Field.TOP_SPEED)?.toInt() ?: cur.topSpeedKmh,
-                throttlePercent = scaled(Field.THROTTLE_POSITION, 2.0)?.toInt()
-                    ?: cur.throttlePercent,
-                timeTo60Sec = scaled(Field.TIME_60KMPH, 10.0)
-                    ?: cur.timeTo60Sec,
-                tripFMeters = scaled(Field.TRIP_F_METER, 10.0)?.toInt() ?: cur.tripFMeters,
-                engineRpm = frame.field(Field.ENGINE_RPM)?.toInt() ?: cur.engineRpm,
-                lastFrameAt = now,
-            )
-
-            0x11 -> cur.copy(
-                serviceDue = (frame.field(Field.SERVICE_REMINDER)?.toInt()?.let { it != 0 })
-                    ?: cur.serviceDue,
-                milOn = (frame.field(Field.VEHICLE_DIAGNOSTICS)?.toInt()
-                    ?.let { (it and 0x04) != 0 }) ?: cur.milOn,
-                milBlinkCode = frame.field(Field.MIL_BLINK_CODE)?.toInt()
-                    ?: cur.milBlinkCode,
-                softwareVersion = frame.field(Field.SOFTWARE_VERSION)?.toInt()
-                    ?.let { "0x%X".format(it) } ?: cur.softwareVersion,
-                lastFrameAt = now,
-            )
-
-            0x19 -> cur.copy(
-                avgEconomyKmpl = frame.field(Field.AVERAGE_FUEL_ECONOMY)?.toInt()
-                    ?: cur.avgEconomyKmpl,
-                instantEconomyKmpl = frame.field(Field.INSTANTANEOUS_FUEL_ECONOMY)?.toInt()
-                    ?: cur.instantEconomyKmpl,
-                distanceToEmptyKm = frame.field(Field.DISTANCE_TO_EMPTY)?.toInt()
-                    ?: cur.distanceToEmptyKm,
-                lastFrameAt = now,
-            )
-
-            // 0x16 carries these only on the Ntorq 150 TFT, whose cluster sends
-            // no 0x18; every other model has no 0x16 layout, so both stay null.
-            0x18, NtorqFrames.TFT_16.dataId -> cur.copy(
-                engineTempC = frame.field(Field.ENGINE_TEMPRATURE)?.toInt() ?: cur.engineTempC,
-                batteryVoltage = frame.field(Field.BATTERY_VOLTAGE)?.toInt() ?: cur.batteryVoltage,
-                lastFrameAt = now,
-            )
-
-            else -> cur.copy(lastFrameAt = now)
-        }
-        // Assign first, then fold into the ride. The old `.also` ran before
+        // Publish first, then fold into the ride. The old `.also` ran before
         // the assignment, so every distance update was one frame stale and
         // the last frame of a short ride was never recorded.
-        _telemetry.value = updated
+        val updated = _telemetry.updateAndGet { it.reduce(frame, fuelLowNibble, now) }
         if (frame.dataId == 0x10) {
             trackRideDistance()
             lowFuel.next(updated.fuelBars, Telemetry.FUEL_BAR_MAX)?.let {
@@ -397,7 +429,7 @@ object Session {
 
     /** Clear the alert only if it was posted by [key]. */
     fun clearAlert(key: String) {
-        if (_alert.value?.key == key) _alert.value = null
+        _alert.update { if (it?.key == key) null else it }
     }
 
     private val _music = MutableStateFlow<MusicInfo?>(null)

@@ -52,7 +52,7 @@ import android.net.Uri
 import android.widget.Toast
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.VehicleModel
-import dev.tvsopen.session.ConnectionState1
+import dev.tvsopen.session.ConnectionSnapshot
 import dev.tvsopen.session.HudState
 import dev.tvsopen.session.ParkedInfo
 import dev.tvsopen.session.Session
@@ -80,7 +80,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun HomeScreen(
-    connection: ConnectionState1,
+    connection: ConnectionSnapshot,
     parked: ParkedInfo?,
     findMyEnabled: Boolean,
     vehicleModel: VehicleModel,
@@ -279,7 +279,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun Header(connection: ConnectionState1, connected: Boolean) {
+private fun Header(connection: ConnectionSnapshot, connected: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

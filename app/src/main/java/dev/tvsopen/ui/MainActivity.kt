@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.tvsopen.Nucleus
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.VehicleModel
@@ -218,18 +217,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Nucleus.init()
-        // Enable the rotating file sink from the UI process too, so logs are
-        // captured even before the ride service starts.
-        Log.enableFileSink(java.io.File(filesDir, "logs"))
+        // Drivers, the log file sink, the ride log, the parked spot and the
+        // ride-mode flag are process-wide and are set up in TvsApp.onCreate.
         ThemePrefs.load(this)
-        val ridePrefs = RidePrefs.load(this)
-        Session.attachRideLog(applicationContext)
-        Session.loadParked(applicationContext)
-        // Restore the riding state so the toggle reflects what survived a
-        // restart rather than silently reverting to off.
-        Session.setRideMode(ridePrefs.rideMode)
-        autoConnectState = ridePrefs.autoConnect
+        autoConnectState = RidePrefs.load(this).autoConnect
         // Rotation recreates the activity (no configChanges in the
         // manifest). Restore the scan screen, the pending permission
         // operation and the auto-connect latch instead of dropping them:

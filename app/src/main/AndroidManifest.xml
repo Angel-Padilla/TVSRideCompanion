@@ -103,6 +103,7 @@
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <application
+        android:name=".TvsApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
