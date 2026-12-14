@@ -142,6 +142,8 @@ class RideService : android.app.Service() {
         }.getOrDefault("unknown")
         Log.i(TAG, "service created (sdk ${Build.VERSION.SDK_INT}, " +
             "app $appVersion)")
+        // Caller ID for calls whose dialer posts no notification.
+        phoneState.start()
 
         // A `connectedDevice` foreground service needs BLUETOOTH_CONNECT or
         // BLUETOOTH_SCAN to be *granted*, not merely declared. Starting it
@@ -531,6 +533,8 @@ class RideService : android.app.Service() {
         plan.frames.forEach { transport.write(it) }
     }
 
+    private val phoneState by lazy { PhoneStateWatcher(this) }
+
     /** Unread counts for clusters that show them; see [SocialCounts]. */
     private val social = SocialCounts()
 
@@ -618,6 +622,7 @@ class RideService : android.app.Service() {
     }
 
     override fun onDestroy() {
+        phoneState.stop()
         link.teardown()
         scope.cancel()
         super.onDestroy()

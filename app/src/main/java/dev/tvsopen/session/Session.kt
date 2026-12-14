@@ -215,6 +215,23 @@ data class ClusterAlert(
     enum class Kind { CALL, MESSAGE }
 }
 
+/**
+ * The alert to show after [incoming] is posted over [current].
+ *
+ * A call outranks a message: a message posted while a call alert is up is
+ * dropped. Caller-ID apps post their own notification a second into the ring
+ * (Truecaller does, `category=null`), and in any-app mode that is mirrored as
+ * a message. It used to replace the call alert, so the call's end cleared
+ * "the message" and the caller stayed on the cluster; on the TFT the call's
+ * blank caller frame was never sent. Seen on a phone, 2026-12-15.
+ */
+internal fun nextAlert(current: ClusterAlert?, incoming: ClusterAlert?): ClusterAlert? =
+    if (incoming?.kind == ClusterAlert.Kind.MESSAGE && current?.kind == ClusterAlert.Kind.CALL) {
+        current
+    } else {
+        incoming
+    }
+
 data class ConnectionSnapshot(
     val state: ConnectionState = ConnectionState.DISCONNECTED,
     val model: VehicleModel = VehicleModel.UNKNOWN,
@@ -422,9 +439,9 @@ object Session {
         _hud.update { update(it) }
     }
 
-    /** Post or clear the active cluster alert (call/message). */
+    /** Post or clear the active cluster alert (call/message); see [nextAlert]. */
     fun onAlert(alert: ClusterAlert?) {
-        _alert.value = alert
+        _alert.update { nextAlert(it, alert) }
     }
 
     /** Clear the alert only if it was posted by [key]. */
