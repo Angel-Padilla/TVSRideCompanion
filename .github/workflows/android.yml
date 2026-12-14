@@ -3,8 +3,8 @@ name: Android
 # Build every push, PR and tag; attach the APK as a workflow artifact.
 # GitHub Releases are NOT published automatically: never release a new
 # version without explicit owner permission for that specific version.
-# The v0.3.14 release stays published — never delete it. Other versions
-# are artifacts-only (owner decision, 2026-12-14).
+# The v0.3.14 and v4.0.0 releases stay published — never delete them. Other
+# versions are artifacts-only (owner decision, 2026-12-14).
 # A new Release is published only on an explicit manual dispatch with
 # publish_release=true (owner permission per release).
 on:
@@ -91,10 +91,10 @@ jobs:
           } > key.properties
           echo "Signing key materialised."
 
-      # A debug APK, not the release one. There is no signing key, so
-      # assembleRelease yields an unsigned APK that cannot be installed — and a
-      # debuggable APK is what lets `adb shell run-as dev.tvsopen` pull the
-      # on-device log file, which is the whole debugging story for this project.
+      # A debug APK, not the release one: a debuggable APK is what lets
+      # `adb shell run-as dev.tvsopen` pull the on-device log file, which is the
+      # whole debugging story for this project. It is signed with the project
+      # key when the secrets are present, and with the debug key otherwise.
       # Unit tests run in the same invocation as the assemble, before it. The
       # protocol layer is plain arithmetic on byte arrays, so these need no
       # device and no emulator — which is exactly why they caught the odometer

@@ -98,7 +98,7 @@ push followed by a wait.
 git push origin master
 gh run list --limit 1                     # wait for 'completed  success'
 gh run download <run-id> -n app-debug -D /tmp/apk
-adb install /tmp/apk/app-debug.apk        # NOT -r, see below
+adb install -r /tmp/apk/app-debug.apk     # see below for when -r fails
 ```
 
 A full cycle is about 90 seconds of waiting and costs the laptop nothing. An
@@ -173,9 +173,8 @@ The `android` CLI is installed and is the better tool — it does delta installs
 `am set-debug-app -w`, so the process sits in `Waiting For Debugger:` forever and
 every later check looks like a hang.
 
-The APK is debuggable on purpose. There is no signing key, so `assembleRelease`
-would be uninstallable, and `run-as` is the only way to pull the on-device log
-without root:
+The APK is debuggable on purpose: `run-as` is the only way to pull the
+on-device log without root, and it only works on a debuggable build:
 
 ```bash
 adb shell run-as dev.tvsopen ls -l files/logs/
@@ -536,11 +535,10 @@ All of these cost a real build cycle. Check for them before blaming the toolchai
   (`.github/workflows/android.yml`). Release notes, when one is ever
   published, come from the `CHANGELOG.md` section for that version —
   `tools/bump-version.sh` refuses to tag a version with no such section.
-- **The attached APK is `assembleDebug`, deliberately.** There is no signing key,
-  so `assembleRelease` produces an unsigned, uninstallable APK. A debug build is
-  signed with the runner's debug key, installs with a plain `adb install`, and —
-  the actual reason — stays debuggable so `run-as` can pull the log file.
-  Add a keystore via secrets before switching to a real release build.
+- **The attached APK is `assembleDebug`, deliberately.** It is signed with the
+  project key (the runner's debug key on a fork without the secrets) and stays
+  debuggable so `run-as` can pull the log file. `assembleRelease` is minified
+  and not debuggable, and is not built or verified in CI.
 
 Two checks run in CI that are worth not breaking:
 
