@@ -350,7 +350,7 @@ class InboundLayoutPinTest {
         assertNotEquals(base, DecodedFrame(0x5A, 0x11, mapOf(2 to Field.SPEED), mapOf(2 to 40L), raw))
         assertNotEquals(base, DecodedFrame(0x5A, 0x10, mapOf(2 to Field.TOP_SPEED), mapOf(2 to 40L), raw))
         assertNotEquals(base, DecodedFrame(0x5A, 0x10, mapOf(2 to Field.SPEED), mapOf(2 to 41L), raw))
-        assertFalse(base.equals(null))
+        assertNotEquals(null, base)
         assertFalse(base.equals("5A 10"))
     }
 

@@ -192,6 +192,9 @@ class PacketBuilderPinTest {
 
     // ---- navigationControl ------------------------------------------------
 
+    // Named defaults are the point: each test overrides the one field
+    // it varies.
+    @Suppress("LongParameterList")
     private fun nav(
         distance: Int = 550,
         eta: Int = 12,

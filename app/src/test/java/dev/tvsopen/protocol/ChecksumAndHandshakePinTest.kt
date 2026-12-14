@@ -27,6 +27,9 @@ class ChecksumAndHandshakePinTest {
             List(if (parts.size == 2) parts[1].toInt() else 1) { b }
         }.toByteArray()
 
+    // A date broken into fields is the point of the helper; call sites
+    // pass calendar components directly.
+    @Suppress("LongParameterList")
     private fun utc(y: Int, mo: Int, d: Int, h24: Int, mi: Int, s: Int): Calendar =
         Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()

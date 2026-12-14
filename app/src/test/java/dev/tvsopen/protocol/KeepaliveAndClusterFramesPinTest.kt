@@ -23,6 +23,9 @@ class KeepaliveAndClusterFramesPinTest {
             List(if (parts.size == 2) parts[1].toInt() else 1) { b }
         }.toByteArray()
 
+    // See utc() in ChecksumAndHandshakePinTest: calendar components in,
+    // Calendar out — the parameter list is the API.
+    @Suppress("LongParameterList")
     private fun at(
         y: Int, mo: Int, d: Int, h24: Int, mi: Int, s: Int,
         tz: String = "UTC",
