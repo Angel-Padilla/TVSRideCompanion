@@ -8,7 +8,7 @@
     <ID>CyclomaticComplexMethod:ArrowGridClassifier.kt$ArrowGridClassifier$fun classify(argb: IntArray, size: Int = SIZE): Int?</ID>
     <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( connection: ConnectionSnapshot, parked: ParkedInfo?, findMyEnabled: Boolean, vehicleModel: VehicleModel, navMirroring: Boolean, rideMode: Boolean, onFindMyChange: (Boolean) -&gt; Unit, onNavMirrorChange: (Boolean) -&gt; Unit, onStartNavigation: () -&gt; Unit, onOpenInAppNav: () -&gt; Unit, onRideModeChange: (Boolean) -&gt; Unit, onOpenOverview: () -&gt; Unit, onConnect: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:LogScreen.kt$@Composable fun LogScreen(modifier: Modifier = Modifier)</ID>
-    <ID>CyclomaticComplexMethod:MapNavScreen.kt$@SuppressLint("MissingPermission") @Composable fun MapNavScreen(onClose: () -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:MapNavScreen.kt$@Composable fun MapNavScreen(onClose: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:MapsNotificationListener.kt$MapsNotificationListener$override fun onNotificationPosted(sbn: StatusBarNotification?)</ID>
     <ID>CyclomaticComplexMethod:MoreScreen.kt$@Composable private fun PackagePickerDialog( title: String, current: Set&lt;String&gt;, hints: List&lt;String&gt;, onAdd: (String) -&gt; Unit, onRemove: (String) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:NavShortCodes.kt$NavShortCodes$fun asciiArrow(pictogram: Int?): String</ID>
@@ -105,8 +105,8 @@
     <ID>MagicNumber:Logger.kt$Logger.Companion$19</ID>
     <ID>MagicNumber:Logger.kt$Logger.Companion$3</ID>
     <ID>MagicNumber:Logger.kt$Logger.Companion$4</ID>
-    <ID>MagicNumber:MapNavScreen.kt$1000</ID>
-    <ID>MagicNumber:MapNavScreen.kt$60_000L</ID>
+    <ID>MagicNumber:MapNavViewModel.kt$1000</ID>
+    <ID>MagicNumber:MapNavViewModel.kt$60_000L</ID>
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$10_000</ID>
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$15_000</ID>
     <ID>MagicNumber:MapNetwork.kt$UrlConnectionHttpGet$200</ID>
@@ -233,14 +233,15 @@
     <ID>ReturnCount:Session.kt$Telemetry$fun connectedDistanceKm(): Double?</ID>
     <ID>ReturnCount:ThermalSession.kt$ThermalSession$fun onReading(tempC: Int, now: Long = nowMs()): List&lt;String&gt;</ID>
     <ID>ReturnCount:VehiclePresenceService.kt$VehiclePresenceService$@Suppress("OVERRIDE_DEPRECATION") override fun onDeviceAppeared(address: String)</ID>
-    <ID>SwallowedException:MapNavScreen.kt$e: SecurityException</ID>
+    <ID>SwallowedException:MapNavViewModel.kt$MapNavViewModel$e: SecurityException</ID>
     <ID>TooGenericExceptionCaught:Logger.kt$Logger$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:MapNavScreen.kt$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MapNavViewModel.kt$MapNavViewModel$e: Exception</ID>
     <ID>TooManyFunctions:AppViewModel.kt$AppViewModel : ViewModel</ID>
     <ID>TooManyFunctions:ClusterFrames.kt$ClusterFrames</ID>
     <ID>TooManyFunctions:JupiterFrames.kt$JupiterDriver : ProtocolDriver</ID>
     <ID>TooManyFunctions:Log.kt$Log</ID>
     <ID>TooManyFunctions:Logger.kt$Logger</ID>
+    <ID>TooManyFunctions:MapNavViewModel.kt$MapNavViewModel : ViewModel</ID>
     <ID>TooManyFunctions:MapsNotificationListener.kt$MapsNotificationListener : NotificationListenerService</ID>
     <ID>TooManyFunctions:NtorqDriver.kt$NtorqDriver : ProtocolDriver</ID>
     <ID>TooManyFunctions:PacketBuilder.kt$PacketBuilder</ID>

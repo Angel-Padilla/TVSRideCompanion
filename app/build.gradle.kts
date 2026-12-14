@@ -137,6 +137,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // collectAsStateWithLifecycle, used by Session-backed screens.
     implementation(libs.androidx.lifecycle.runtime.compose)
+    // viewModel() in a composable: MapNavScreen's engine survives activity recreation.
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     debugImplementation(libs.compose.ui.tooling)
 
     // Pure-JVM tests for the protocol layer. No Android, no device: the packet
