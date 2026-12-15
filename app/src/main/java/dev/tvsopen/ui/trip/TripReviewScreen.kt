@@ -5,6 +5,7 @@ import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -12,20 +13,16 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -40,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +61,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -80,6 +80,7 @@ import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripExporter
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.trip.VideoViewport
+import dev.tvsopen.ui.theme.LocalTilePalette
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -104,10 +105,21 @@ internal class WidgetEditCallbacks(
     val onRemove: () -> Unit,
 )
 
+internal class ReviewToolActions(
+    val onOpenPicker: () -> Unit,
+    val onOpenPresets: () -> Unit,
+    val onOpenSync: () -> Unit,
+    val onStartExport: (ExportMode) -> Unit,
+    val onCancelExport: () -> Unit,
+    val onRetryExport: () -> Unit,
+)
+
 private enum class PendingDocAction { ORIGINAL, WITH_HUD, RETRY }
 
 /**
- * Review, HUD editor, sync adjustment, and MP4 export screen for a saved trip.
+ * Full-screen Review, HUD editor, sync adjustment, and MP4 export screen for a
+ * saved trip. Selecting a HUD element slides its options drawer into view;
+ * clip-level tools and export controls live in a companion slide-in menu.
  */
 @Composable
 fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
@@ -125,23 +137,57 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var showSync by rememberSaveable { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
+    var elementDrawerOpen by rememberSaveable { mutableStateOf(false) }
+    var toolsDrawerOpen by rememberSaveable { mutableStateOf(false) }
     val triggerExport = rememberExportTrigger(tripId, controller)
 
-    Column(Modifier.fillMaxSize()) {
-        ReviewHeader(state, onBack)
-        ReviewMainContent(
-            controller = controller,
-            state = state,
-            onOpenPicker = { showPicker = true },
-            onOpenPresets = { showPresets = true },
-            onOpenSync = { showSync = true },
-            onExportOriginal = { triggerExport(PendingDocAction.ORIGINAL, ExportMode.ORIGINAL) },
-            onExportHud = { triggerExport(PendingDocAction.WITH_HUD, ExportMode.WITH_HUD) },
-            onRetryExport = {
-                triggerExport(PendingDocAction.RETRY, state.export?.mode ?: ExportMode.WITH_HUD)
-            },
-        )
+    LaunchedEffect(state.selectedWidgetId) {
+        if (state.selectedWidgetId == null) {
+            elementDrawerOpen = false
+        }
     }
+
+    val toolActions = ReviewToolActions(
+        onOpenPicker = {
+            toolsDrawerOpen = false
+            showPicker = true
+        },
+        onOpenPresets = {
+            toolsDrawerOpen = false
+            showPresets = true
+        },
+        onOpenSync = {
+            toolsDrawerOpen = false
+            showSync = true
+        },
+        onStartExport = { mode ->
+            toolsDrawerOpen = false
+            val action = if (mode == ExportMode.WITH_HUD) PendingDocAction.WITH_HUD else PendingDocAction.ORIGINAL
+            triggerExport(action, mode)
+        },
+        onCancelExport = controller::cancelExport,
+        onRetryExport = {
+            toolsDrawerOpen = false
+            triggerExport(PendingDocAction.RETRY, state.export?.mode ?: ExportMode.WITH_HUD)
+        },
+    )
+
+    ReviewMainContent(
+        controller = controller,
+        state = state,
+        elementDrawerOpen = elementDrawerOpen,
+        toolsDrawerOpen = toolsDrawerOpen,
+        onBack = onBack,
+        onElementDrawerChange = { open ->
+            elementDrawerOpen = open
+            if (open) toolsDrawerOpen = false
+        },
+        onToolsDrawerChange = { open ->
+            toolsDrawerOpen = open
+            if (open) elementDrawerOpen = false
+        },
+        toolActions = toolActions,
+    )
 
     ReviewDialogs(
         controller = controller,
@@ -149,6 +195,10 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
         showPicker = showPicker,
         showSync = showSync,
         showPresets = showPresets,
+        onAddedElement = {
+            toolsDrawerOpen = false
+            elementDrawerOpen = true
+        },
         onClosePicker = { showPicker = false },
         onCloseSync = { showSync = false },
         onClosePresets = { showPresets = false },
@@ -186,34 +236,58 @@ private fun runExportAction(controller: TripReviewController, action: PendingDoc
     }
 }
 
-@Suppress("LongParameterList") // main review content host delegating actions
+@Suppress("LongParameterList") // top-level review state switch delegating to full-screen stage
 @Composable
 private fun ReviewMainContent(
     controller: TripReviewController,
     state: TripReviewController.State,
-    onOpenPicker: () -> Unit,
-    onOpenPresets: () -> Unit,
-    onOpenSync: () -> Unit,
-    onExportOriginal: () -> Unit,
-    onExportHud: () -> Unit,
-    onRetryExport: () -> Unit,
+    elementDrawerOpen: Boolean,
+    toolsDrawerOpen: Boolean,
+    onBack: () -> Unit,
+    onElementDrawerChange: (Boolean) -> Unit,
+    onToolsDrawerChange: (Boolean) -> Unit,
+    toolActions: ReviewToolActions,
 ) {
     when {
-        state.loading -> Text("Loading trip…", Modifier.padding(16.dp))
-        !state.playable -> Text(
-            state.error ?: "This clip cannot be played.",
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(16.dp),
+        state.loading -> Box(
+            Modifier.fillMaxSize().background(LocalTilePalette.current.blackout),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Loading trip…", color = MaterialTheme.colorScheme.onSurface)
+        }
+        !state.playable -> UnplayableTripScreen(
+            error = state.error ?: "This clip cannot be played.",
+            onBack = onBack,
         )
-        else -> ReviewBody(
+        else -> ReviewFullScreenBody(
             controller = controller,
             state = state,
-            onOpenPicker = onOpenPicker,
-            onOpenPresets = onOpenPresets,
-            onOpenSync = onOpenSync,
-            onExportOriginal = onExportOriginal,
-            onExportHud = onExportHud,
-            onRetryExport = onRetryExport,
+            elementDrawerOpen = elementDrawerOpen,
+            toolsDrawerOpen = toolsDrawerOpen,
+            onBack = onBack,
+            onElementDrawerChange = onElementDrawerChange,
+            onToolsDrawerChange = onToolsDrawerChange,
+            toolActions = toolActions,
+        )
+    }
+}
+
+@Composable
+private fun UnplayableTripScreen(error: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text("Review trip", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            text = error,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(16.dp),
         )
     }
 }
@@ -226,6 +300,7 @@ private fun ReviewDialogs(
     showPicker: Boolean,
     showSync: Boolean,
     showPresets: Boolean,
+    onAddedElement: () -> Unit,
     onClosePicker: () -> Unit,
     onCloseSync: () -> Unit,
     onClosePresets: () -> Unit,
@@ -235,7 +310,10 @@ private fun ReviewDialogs(
         AddElementDialog(
             catalog = catalog,
             timeline = state.timeline,
-            onPick = controller::addElement,
+            onPick = { signal ->
+                controller.addElement(signal)
+                onAddedElement()
+            },
             onDismiss = onClosePicker,
         )
     }
@@ -261,109 +339,367 @@ private fun ReviewDialogs(
     }
 }
 
+@Suppress("LongParameterList") // full-screen video stage plus floating chrome and drawers
 @Composable
-private fun ReviewHeader(state: TripReviewController.State, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        Column(Modifier.weight(1f)) {
-            Text("Review trip", style = MaterialTheme.typography.titleLarge)
-            val interrupted = state.manifest?.state == CaptureState.INTERRUPTED || state.journal?.complete == false
-            if (interrupted) {
-                Text(
-                    "Recovered interrupted capture",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            if (!state.loading) {
-                TripFormat.reviewTelemetryIssue(state.manifest, state.journal)?.let { issue ->
-                    Text(
-                        text = issue,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Suppress("LongParameterList") // callbacks from ReviewBody to the dialog/export hosts
-@Composable
-private fun ReviewBody(
+private fun ReviewFullScreenBody(
     controller: TripReviewController,
     state: TripReviewController.State,
-    onOpenPicker: () -> Unit,
-    onOpenPresets: () -> Unit,
-    onOpenSync: () -> Unit,
-    onExportOriginal: () -> Unit,
-    onExportHud: () -> Unit,
-    onRetryExport: () -> Unit,
+    elementDrawerOpen: Boolean,
+    toolsDrawerOpen: Boolean,
+    onBack: () -> Unit,
+    onElementDrawerChange: (Boolean) -> Unit,
+    onToolsDrawerChange: (Boolean) -> Unit,
+    toolActions: ReviewToolActions,
 ) {
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .background(LocalTilePalette.current.blackout),
     ) {
         VideoEditorStage(
             controller = controller,
             state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(STAGE_HEIGHT_DP.dp),
+            onTapSelect = { hitId ->
+                controller.selectWidget(hitId)
+                onElementDrawerChange(hitId != null)
+            },
+            onDragSelect = controller::selectWidget,
+            modifier = Modifier.fillMaxSize(),
         )
-        ScrubberBar(
-            isPlaying = state.isPlaying,
-            positionUs = state.positionUs,
-            durationUs = state.durationUs,
+        ReviewInteractiveChrome(
+            state = state,
+            elementDrawerOpen = elementDrawerOpen,
+            toolsDrawerOpen = toolsDrawerOpen,
+            onBack = onBack,
             onTogglePlay = controller::togglePlay,
             onSeekUs = controller::seekToUs,
-        )
-        ReviewActionRow(
-            hasCatalog = state.catalog != null,
-            hudDelayMs = state.layout.hudDelayMs,
-            exporting = state.exporting,
-            onOpenPicker = onOpenPicker,
-            onOpenPresets = onOpenPresets,
-            onOpenSync = onOpenSync,
-            onExportOriginal = onExportOriginal,
-            onExportHud = onExportHud,
-        )
-        state.export?.let { job ->
-            ExportStatusBanner(
-                export = job,
-                onCancel = controller::cancelExport,
-                onRetry = onRetryExport,
-            )
-        }
-        val selected = state.selectedWidget
-        if (selected != null) {
-            SelectedElementPanel(
-                widget = selected,
-                signal = state.catalog?.signal(selected.signalId),
-                callbacks = WidgetEditCallbacks(
-                    onUpdate = { transform -> controller.updateWidget(selected.id, transform) },
+            onElementDrawerChange = onElementDrawerChange,
+            onToolsDrawerChange = onToolsDrawerChange,
+            elementCallbacksFor = { widgetId ->
+                WidgetEditCallbacks(
+                    onUpdate = { transform -> controller.updateWidget(widgetId, transform) },
                     onBringForward = controller::bringSelectedForward,
                     onSendBackward = controller::sendSelectedBackward,
                     onDuplicate = controller::duplicateSelected,
                     onRemove = controller::removeSelected,
-                ),
-            )
-        } else {
-            Text(
-                "Tap a HUD element on the video to drag, resize, rotate, or layer it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            toolActions = toolActions,
+        )
+    }
+}
+
+/**
+ * Floating top bar, bottom playback scrubber, automatic per-element options
+ * drawer, and review/export drawer layered over the full-screen video stage.
+ */
+@Suppress("LongParameterList") // stateless chrome layer shared by ReviewFullScreenBody and UI tests
+@Composable
+internal fun ReviewInteractiveChrome(
+    state: TripReviewController.State,
+    elementDrawerOpen: Boolean,
+    toolsDrawerOpen: Boolean,
+    onBack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeekUs: (Long) -> Unit,
+    onElementDrawerChange: (Boolean) -> Unit,
+    onToolsDrawerChange: (Boolean) -> Unit,
+    elementCallbacksFor: (String) -> WidgetEditCallbacks,
+    toolActions: ReviewToolActions,
+) {
+    val selected = state.selectedWidget
+    var cachedSelected by remember { mutableStateOf<HudWidget?>(null) }
+    if (selected != null) {
+        cachedSelected = selected
+    }
+    val drawerWidget = selected ?: cachedSelected
+    val drawerSignal = drawerWidget?.let { state.catalog?.signal(it.signalId) }
+    val selectedTitle = drawerSignal?.label ?: drawerWidget?.signalId ?: "Element options"
+
+    Box(Modifier.fillMaxSize()) {
+        ReviewTopOverlay(
+            state = state,
+            selectedTitle = selected?.let { state.catalog?.signal(it.signalId)?.label ?: it.signalId },
+            showEditPill = selected != null && !elementDrawerOpen,
+            onBack = onBack,
+            onOpenSelectedOptions = { onElementDrawerChange(true) },
+            onOpenPicker = toolActions.onOpenPicker,
+            onOpenTools = { onToolsDrawerChange(true) },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        ReviewBottomOverlay(
+            state = state,
+            toolsDrawerOpen = toolsDrawerOpen,
+            onTogglePlay = onTogglePlay,
+            onSeekUs = onSeekUs,
+            onCancelExport = toolActions.onCancelExport,
+            onRetryExport = toolActions.onRetryExport,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        ReviewSideDrawer(
+            open = elementDrawerOpen && selected != null,
+            title = selectedTitle,
+            drawerTag = REVIEW_ELEMENT_DRAWER_TAG,
+            scrimTag = REVIEW_ELEMENT_SCRIM_TAG,
+            onDismiss = { onElementDrawerChange(false) },
+        ) {
+            drawerWidget?.let { activeWidget ->
+                SelectedElementPanel(
+                    widget = activeWidget,
+                    signal = drawerSignal,
+                    callbacks = elementCallbacksFor(activeWidget.id),
+                    embedded = true,
+                )
+            }
+        }
+        ReviewSideDrawer(
+            open = toolsDrawerOpen,
+            title = "Review & export",
+            drawerTag = REVIEW_TOOLS_DRAWER_TAG,
+            scrimTag = REVIEW_TOOLS_SCRIM_TAG,
+            onDismiss = { onToolsDrawerChange(false) },
+        ) {
+            ReviewToolsDrawerContent(state = state, actions = toolActions)
+        }
+    }
+}
+
+@Suppress("LongParameterList") // floating top bar inputs and callbacks
+@Composable
+private fun ReviewTopOverlay(
+    state: TripReviewController.State,
+    selectedTitle: String?,
+    showEditPill: Boolean,
+    onBack: () -> Unit,
+    onOpenSelectedOptions: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onOpenTools: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interrupted = state.manifest?.state == CaptureState.INTERRUPTED || state.journal?.complete == false
+    val issue = if (!state.loading) TripFormat.reviewTelemetryIssue(state.manifest, state.journal) else null
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FloatingIconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Box(Modifier.weight(1f)) {
+            when {
+                showEditPill && selectedTitle != null -> EditElementPill(
+                    label = "$selectedTitle · Options",
+                    onClick = onOpenSelectedOptions,
+                )
+                issue != null -> WarningStatusPill(
+                    text = issue,
+                    isError = true,
+                    onClick = onOpenTools,
+                )
+                interrupted -> WarningStatusPill(
+                    text = "Recovered interrupted capture",
+                    isError = false,
+                    onClick = onOpenTools,
+                )
+            }
+        }
+        FloatingIconButton(
+            onClick = onOpenPicker,
+            enabled = state.catalog != null,
+            modifier = Modifier.testTag(REVIEW_ADD_BUTTON_TAG),
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add HUD element")
+        }
+        FloatingIconButton(
+            onClick = onOpenTools,
+            modifier = Modifier.testTag(REVIEW_TOOLS_BUTTON_TAG),
+        ) {
+            Icon(Icons.Filled.Tune, contentDescription = "Review options")
+        }
+    }
+}
+
+@Composable
+private fun FloatingIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier,
+    ) {
+        IconButton(onClick = onClick, enabled = enabled) {
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun EditElementPill(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+        modifier = Modifier.testTag(REVIEW_EDIT_PILL_TAG),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun WarningStatusPill(text: String, isError: Boolean, onClick: () -> Unit) {
+    val borderColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = borderColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Suppress("LongParameterList") // bottom scrubber and active export status pill
+@Composable
+private fun ReviewBottomOverlay(
+    state: TripReviewController.State,
+    toolsDrawerOpen: Boolean,
+    onTogglePlay: () -> Unit,
+    onSeekUs: (Long) -> Unit,
+    onCancelExport: () -> Unit,
+    onRetryExport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val activeExport = state.export
+        if (activeExport != null && !toolsDrawerOpen) {
+            ExportStatusBanner(
+                export = activeExport,
+                onCancel = onCancelExport,
+                onRetry = onRetryExport,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            ScrubberBar(
+                isPlaying = state.isPlaying,
+                positionUs = state.positionUs,
+                durationUs = state.durationUs,
+                onTogglePlay = onTogglePlay,
+                onSeekUs = onSeekUs,
+                modifier = Modifier.padding(end = 14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewToolsDrawerContent(
+    state: TripReviewController.State,
+    actions: ReviewToolActions,
+) {
+    val interrupted = state.manifest?.state == CaptureState.INTERRUPTED || state.journal?.complete == false
+    if (interrupted) {
+        Text(
+            text = "Recovered interrupted capture",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
+    TripFormat.reviewTelemetryIssue(state.manifest, state.journal)?.let { issue ->
+        Text(
+            text = issue,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Text(
+        text = "Tap any HUD element on the video to slide open its options, or drag it directly on the preview.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(
+        onClick = actions.onOpenPicker,
+        enabled = state.catalog != null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Add element")
+    }
+    OutlinedButton(
+        onClick = actions.onOpenPresets,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.Layers, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Presets")
+    }
+    OutlinedButton(
+        onClick = actions.onOpenSync,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.Tune, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        val delayTag = if (state.layout.hudDelayMs == 0L) "Sync" else "Sync (${state.layout.hudDelayMs}ms)"
+        Text(delayTag)
+    }
+    Button(
+        onClick = { actions.onStartExport(ExportMode.WITH_HUD) },
+        enabled = !state.exporting,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.FileDownload, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Export with HUD")
+    }
+    OutlinedButton(
+        onClick = { actions.onStartExport(ExportMode.ORIGINAL) },
+        enabled = !state.exporting,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.FileDownload, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Export original")
+    }
+    state.export?.let { job ->
+        ExportStatusBanner(
+            export = job,
+            onCancel = actions.onCancelExport,
+            onRetry = actions.onRetryExport,
+        )
     }
 }
 
@@ -371,6 +707,8 @@ private fun ReviewBody(
 private fun VideoEditorStage(
     controller: TripReviewController,
     state: TripReviewController.State,
+    onTapSelect: (String?) -> Unit,
+    onDragSelect: (String) -> Unit,
     modifier: Modifier,
 ) {
     val ctx = LocalContext.current
@@ -399,14 +737,15 @@ private fun VideoEditorStage(
 
     Box(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+            .background(LocalTilePalette.current.blackout)
             .onSizeChanged { stageSize = it }
             .hudStageGestures(
                 viewport = viewport,
                 widgets = state.layout.widgets,
                 selectedWidget = state.selectedWidget,
                 handleHitRadiusPx = handleHitPx,
-                onSelect = controller::selectWidget,
+                onTapSelect = onTapSelect,
+                onDragSelect = onDragSelect,
                 onUpdateWidget = controller::updateWidget,
             ),
     ) {
@@ -466,26 +805,31 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSelectionOverla
     drawCircle(color = handleFill, radius = HANDLE_INNER_PX, center = center)
 }
 
-@Suppress("LongParameterList") // gesture modifier binding viewport state and callbacks
+@Suppress("LongParameterList") // gesture modifier binding viewport state and tap/drag selection callbacks
 @Composable
 private fun Modifier.hudStageGestures(
     viewport: VideoViewport,
     widgets: List<HudWidget>,
     selectedWidget: HudWidget?,
     handleHitRadiusPx: Float,
-    onSelect: (String?) -> Unit,
+    onTapSelect: (String?) -> Unit,
+    onDragSelect: (String) -> Unit,
     onUpdateWidget: (String, (HudWidget) -> HudWidget) -> Unit,
 ): Modifier {
     val currentViewport by rememberUpdatedState(viewport)
     val currentWidgets by rememberUpdatedState(widgets)
     val currentSelected by rememberUpdatedState(selectedWidget)
+    val currentOnTapSelect by rememberUpdatedState(onTapSelect)
+    val currentOnDragSelect by rememberUpdatedState(onDragSelect)
 
     return this
         .pointerInput(Unit) {
             detectTapGestures { pos ->
                 val vp = currentViewport
                 if (vp.contains(pos.x, pos.y)) {
-                    onSelect(vp.hitTest(currentWidgets, pos.x, pos.y)?.id)
+                    currentOnTapSelect(vp.hitTest(currentWidgets, pos.x, pos.y)?.id)
+                } else {
+                    currentOnTapSelect(null)
                 }
             }
         }
@@ -498,7 +842,7 @@ private fun Modifier.hudStageGestures(
                     activeDrag = resolveDragTarget(
                         input = StageHitInput(currentViewport, currentWidgets, currentSelected, handleHitRadiusPx),
                         start = start,
-                        onSelect = onSelect,
+                        onSelect = currentOnDragSelect,
                     )
                 },
                 onDrag = { change, dragAmount ->
@@ -519,7 +863,7 @@ private fun Modifier.hudStageGestures(
 private fun resolveDragTarget(
     input: StageHitInput,
     start: Offset,
-    onSelect: (String?) -> Unit,
+    onSelect: (String) -> Unit,
 ): ActiveDrag? {
     val selected = input.selected
     if (selected != null) {
@@ -572,8 +916,9 @@ private fun ScrubberBar(
     durationUs: Long,
     onTogglePlay: () -> Unit,
     onSeekUs: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onTogglePlay) {
             Icon(
                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -591,52 +936,6 @@ private fun ScrubberBar(
             "${TripFormat.durationUs(positionUs)} / ${TripFormat.durationUs(durationUs)}",
             style = MaterialTheme.typography.labelMedium,
         )
-    }
-}
-
-@Suppress("LongParameterList") // toolbar actions for Review
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ReviewActionRow(
-    hasCatalog: Boolean,
-    hudDelayMs: Long,
-    exporting: Boolean,
-    onOpenPicker: () -> Unit,
-    onOpenPresets: () -> Unit,
-    onOpenSync: () -> Unit,
-    onExportOriginal: () -> Unit,
-    onExportHud: () -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedButton(onClick = onOpenPicker, enabled = hasCatalog) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Add element")
-        }
-        OutlinedButton(onClick = onOpenPresets) {
-            Icon(Icons.Filled.Layers, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Presets")
-        }
-        OutlinedButton(onClick = onOpenSync) {
-            Icon(Icons.Filled.Tune, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            val delayTag = if (hudDelayMs == 0L) "Sync" else "Sync (${hudDelayMs}ms)"
-            Text(delayTag)
-        }
-        OutlinedButton(onClick = onExportOriginal, enabled = !exporting) {
-            Icon(Icons.Filled.FileDownload, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Export original")
-        }
-        Button(onClick = onExportHud, enabled = !exporting) {
-            Icon(Icons.Filled.FileDownload, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Export with HUD")
-        }
     }
 }
 
@@ -661,7 +960,7 @@ private fun PollPlaybackClock(isPlaying: Boolean, controller: TripReviewControll
     }
 }
 
-private const val STAGE_HEIGHT_DP = 300
+private const val FLOATING_CHROME_ALPHA = 0.88f
 private const val HANDLE_TOUCH_RADIUS_DP = 24
 private const val SELECTION_STROKE_PX = 4f
 private const val HANDLE_OUTER_PX = 14f
