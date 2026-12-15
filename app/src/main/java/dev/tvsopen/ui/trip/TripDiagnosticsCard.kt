@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.tvsopen.protocol.FrameDropKind
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.ConnectionSnapshot
 import dev.tvsopen.session.LinkDiagnosticsSnapshot
@@ -212,20 +213,33 @@ private fun ExpandedFrameInspector(
             style = MaterialTheme.typography.bodySmall,
         )
     }
+    Text(
+        text = "Frame families: ${diag.familyBreakdownText()}",
+        style = MaterialTheme.typography.bodySmall,
+    )
     if (diag.unchangedStreak >= 2L) {
         Text(
             text = "Identical payload streak: x${diag.unchangedStreak}",
             style = MaterialTheme.typography.bodySmall,
+            color = if (diag.unchangedStreak >= STATIC_STREAK_ALERT) {
+                MaterialTheme.colorScheme.tertiary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
         )
     }
     diag.lastRejection?.let { rej ->
+        val benignTraffic = diag.acceptedCount > 0L &&
+            (rej.kind == FrameDropKind.NON_TELEMETRY_START || rej.kind == FrameDropKind.ALL_ZERO)
         Text(
             text = "Last ignored: ${rej.summary} [${rej.headHex}]",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            color = if (benignTraffic) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
     }
 }
+
+private const val STATIC_STREAK_ALERT = 10L
 
 @Composable
 private fun healthDotColor(health: TelemetryHealth, hasPastFailure: Boolean): Color = when (health) {

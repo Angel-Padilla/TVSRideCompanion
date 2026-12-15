@@ -2,7 +2,9 @@ package dev.tvsopen.transport
 
 import dev.tvsopen.protocol.VehicleModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiscoveredMergeTest {
@@ -108,5 +110,16 @@ class DiscoveredMergeTest {
             seen(address = "aa:bb:cc:dd:ee:ff"),
         )
         assertEquals("AA:BB:CC:DD:EE:FF", merged.address)
+    }
+
+    @Test
+    fun `cluster name matcher recognizes both TVSBT and Ronin TVS serial names`() {
+        assertTrue(looksLikeClusterName("TVS0905250109"))
+        assertTrue(looksLikeClusterName("TVSBT1234"))
+        assertTrue(looksLikeClusterName("TVS BT 99"))
+        assertTrue(looksLikeClusterName("My TVS BT"))
+        assertFalse(looksLikeClusterName("Pixel Watch"))
+        assertFalse(looksLikeClusterName(""))
+        assertFalse(looksLikeClusterName(null))
     }
 }

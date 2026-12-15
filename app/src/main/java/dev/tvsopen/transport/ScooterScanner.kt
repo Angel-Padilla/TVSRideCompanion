@@ -22,7 +22,6 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -160,7 +159,7 @@ class ScooterScanner(private val context: Context) {
 
         val name = result.scanRecord?.deviceName
             ?: runCatching { device.name }.getOrNull()
-        val byName = name != null && CLUSTER_NAME_RE.containsMatchIn(name)
+        val byName = looksLikeClusterName(name)
         val d = Discovered(
             address = addr,
             name = name,
@@ -227,22 +226,15 @@ class ScooterScanner(private val context: Context) {
             error = null,
         ) }
 
-        val filters = if (onlySmartXonnect) {
-            // ParcelUuid wraps a UUID, not a string; Gatt.SERVICE is the string
-            // form, so parse it rather than passing it straight through.
-            listOf(
-                ScanFilter.Builder()
-                    .setServiceUuid(ParcelUuid(java.util.UUID.fromString(Gatt.SERVICE)))
-                    .build(),
-            )
-        } else {
-            emptyList()
-        }
+        // Filter in publish(), not via a hardware ScanFilter.setServiceUuid:
+        // measured Ntorq (`TVSBT…`) and Ronin (`TVS0905250109`) clusters omit
+        // the service UUID from advertisements, so a controller UUID filter
+        // hid every real TVS bike whenever `onlySmartXonnect` was switched on.
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
 
-        val ok = runCatching { scanner.startScan(filters, settings, callback) }
+        val ok = runCatching { scanner.startScan(emptyList(), settings, callback) }
             .onFailure {
                 Log.e(TAG, "startScan refused: ${it.message}")
             }.isSuccess
@@ -277,9 +269,7 @@ class ScooterScanner(private val context: Context) {
         if (_state.value.onlySmartXonnect == onlySmartXonnect) return
         val wasScanning = _state.value.scanning
         stop()
-        // Unfiltered scans keep whatever was already found; a fresh filtered scan
-        // starts clean, because the old entries may not have advertised the UUID.
-        if (!wasScanning || onlySmartXonnect) found.clear()
+        if (!wasScanning) found.clear()
         publish()
         start(onlySmartXonnect)
     }
@@ -309,17 +299,18 @@ class ScooterScanner(private val context: Context) {
         private const val TAG = "Scanner"
         private const val DEFAULT_TIMEOUT_MS = 20_000L
         private const val STALE_AFTER_MS = 8_000L
-
-        /**
-         * Advertised names of TVS clusters look like `TVS BT…`.
-         *
-         * **Inferred, not measured** — this comes from community accounts of
-         * pairing, not from a cluster seen in a scan record. It is therefore a
-         * second signal alongside the service UUID rather than a replacement for
-         * it, and the scan UI labels which one matched. If the real prefix
-         * differs this simply never fires; it cannot hide a device, only ever
-         * add a possibly-false one.
-         */
-        private val CLUSTER_NAME_RE = Regex("""\bTVS\s*BT""", RegexOption.IGNORE_CASE)
     }
 }
+
+/**
+ * Matches TVS cluster advertised names: both `TVSBT…` / `TVS BT…` and
+ * `TVS<serial>` (such as `TVS0905250109` on the Ronin 225, where the official
+ * LATAM scanner checks `deviceName.startsWith("TVS")`).
+ */
+internal fun looksLikeClusterName(name: String?): Boolean {
+    val trimmed = name?.trim().orEmpty()
+    return trimmed.isNotEmpty() &&
+        (trimmed.startsWith("TVS", ignoreCase = true) || CLUSTER_NAME_RE_FALLBACK.containsMatchIn(trimmed))
+}
+
+private val CLUSTER_NAME_RE_FALLBACK = Regex("""\bTVS\s*BT""", RegexOption.IGNORE_CASE)
