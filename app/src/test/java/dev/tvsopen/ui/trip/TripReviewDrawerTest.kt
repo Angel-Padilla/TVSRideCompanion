@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import dev.tvsopen.protocol.Presentation
@@ -117,6 +118,8 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).performClick()
         composeRule.onNodeWithTag(REVIEW_TOOLS_DRAWER_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("Export with HUD").assertIsDisplayed()
+        composeRule.onNodeWithText("Export CSV").assertIsDisplayed()
+        composeRule.onNodeWithText("Export JSON").assertIsDisplayed()
         composeRule.onNodeWithText("Presets").assertIsDisplayed()
 
         // Swipe Review & export drawer right to dismiss.
@@ -124,6 +127,30 @@ class TripReviewDrawerTest {
             swipeRight()
         }
         composeRule.onNodeWithTag(REVIEW_TOOLS_DRAWER_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun addElementPickerSearchFiltersSignalsAndClearRestoresAll() {
+        val catalog = RoninU368Signals.catalog
+        composeRule.setContent {
+            TVSRideTheme {
+                AddElementPickerContent(
+                    catalog = catalog,
+                    timeline = null,
+                    onPick = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Speed").assertIsDisplayed()
+        composeRule.onNodeWithTag(ADD_ELEMENT_SEARCH_TAG).performTextInput("turn")
+
+        composeRule.onNodeWithText("Left turn telltale").assertIsDisplayed()
+        composeRule.onNodeWithText("Right turn telltale").assertIsDisplayed()
+        composeRule.onNodeWithText("Speed").assertDoesNotExist()
+
+        composeRule.onNodeWithContentDescription("Clear search").performClick()
+        composeRule.onNodeWithText("Speed").assertIsDisplayed()
     }
 }
 
@@ -150,14 +177,20 @@ private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
     var toolsDrawerOpen by remember { mutableStateOf(false) }
 
     val speedId = layout.orderedWidgets().first().id
-    val reviewState = TripReviewController.State(
-        loading = false,
-        manifest = manifest,
-        catalog = catalog,
-        layout = layout,
-        selectedWidgetId = selectedId,
-        durationUs = 60_000_000L,
-    )
+        val reviewState = TripReviewController.State(
+            loading = false,
+            manifest = manifest,
+            catalog = catalog,
+            journal = dev.tvsopen.trip.Journal(
+                header = dev.tvsopen.trip.JournalHeader("ronin_u368", catalog.id, catalog.revision, 0L, 0L),
+                records = emptyList(),
+                complete = true,
+                skippedLines = 0,
+            ),
+            layout = layout,
+            selectedWidgetId = selectedId,
+            durationUs = 60_000_000L,
+        )
 
     Box(Modifier.fillMaxSize()) {
         Button(
@@ -208,6 +241,7 @@ private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
                 onOpenPresets = {},
                 onOpenSync = {},
                 onStartExport = {},
+                onExportDataframes = {},
                 onCancelExport = {},
                 onRetryExport = {},
             ),
