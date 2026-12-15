@@ -17,6 +17,12 @@ internal object RoninU368Driver : ProtocolDriver by GenericDriver(VehicleModel.R
 
     override val signalCatalog: SignalCatalog get() = RoninU368Signals.catalog
 
+    /**
+     * Wraps [RoninU368Driver] with an opt-in `5B 4A` keepalive gate while
+     * keeping all other outbound builders disabled (`null`).
+     */
+    fun withKeepalive(enabled: () -> Boolean): ProtocolDriver = RoninU368KeepaliveDriver(enabled)
+
     // The transport has already decoded the wire payload. Only publish data
     // from complete U368 telemetry packets that pass the inbound checksum.
     override fun decode(raw: ByteArray): DecodedFrame? {
@@ -96,4 +102,14 @@ internal object RoninU368Driver : ProtocolDriver by GenericDriver(VehicleModel.R
             ),
         ),
     ).associateBy { it.dataId }
+}
+
+private class RoninU368KeepaliveDriver(
+    private val keepaliveEnabled: () -> Boolean,
+) : ProtocolDriver by RoninU368Driver {
+    override val capabilities: Capabilities
+        get() = RoninU368Driver.capabilities.copy(keepalive = keepaliveEnabled())
+
+    override fun buildPing(state: DashState): ByteArray? =
+        if (keepaliveEnabled()) Keepalive.buildU368(state) else null
 }

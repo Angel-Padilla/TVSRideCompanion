@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
@@ -106,6 +107,9 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
     @Volatile
     private var cccdFailure: String? = null
+
+    @Volatile
+    private var pendingWriteAck: CompletableDeferred<Int>? = null
 
     /**
      * The connected model's on-air transform. Applied here and nowhere else:
@@ -274,6 +278,8 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         }
         writeChar = null
         subscribing = false
+        pendingWriteAck?.complete(BluetoothGatt.GATT_FAILURE)
+        pendingWriteAck = null
         mainHandler.removeCallbacksAndMessages(null)
         gatt = null
         discoveryStarted = false
@@ -408,11 +414,56 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
     private enum class WriteOutcome { SENT, BUSY, FAILED }
 
-    /** One `writeCharacteristic` call. */
+    /**
+     * One `writeCharacteristic` call.
+     *
+     * Ntorq / Jupiter characteristics support `PROPERTY_WRITE_NO_RESPONSE`
+     * (`0x4`); Ronin U368 exposes `PROPERTY_WRITE` only (`props=0x8`) and
+     * requires `WRITE_TYPE_DEFAULT` (ATT Write Request `0x12`), awaiting
+     * [BluetoothGattCallback.onCharacteristicWrite] before releasing [writeLock].
+     */
     private suspend fun attemptWrite(
         g: BluetoothGatt,
         ch: BluetoothGattCharacteristic,
         wire: ByteArray,
+    ): WriteOutcome {
+        if (!prefersWriteWithResponse(ch)) {
+            return submitWrite(g, ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+        }
+        val ack = CompletableDeferred<Int>()
+        pendingWriteAck = ack
+        return try {
+            when (val submitted = submitWrite(g, ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)) {
+                WriteOutcome.SENT -> awaitWriteAck(ack)
+                else -> submitted
+            }
+        } finally {
+            if (pendingWriteAck === ack) pendingWriteAck = null
+        }
+    }
+
+    private suspend fun awaitWriteAck(ack: CompletableDeferred<Int>): WriteOutcome {
+        val status = ack.await()
+        return if (status == BluetoothGatt.GATT_SUCCESS) {
+            WriteOutcome.SENT
+        } else {
+            Log.w(TAG, "characteristic write failed (status=$status)")
+            WriteOutcome.FAILED
+        }
+    }
+
+    private fun prefersWriteWithResponse(ch: BluetoothGattCharacteristic): Boolean {
+        val props = ch.properties
+        val canNoResponse = (props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+        val canWithResponse = (props and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+        return !canNoResponse && canWithResponse
+    }
+
+    private suspend fun submitWrite(
+        g: BluetoothGatt,
+        ch: BluetoothGattCharacteristic,
+        wire: ByteArray,
+        writeType: Int,
     ): WriteOutcome = suspendCancellableCoroutine<WriteOutcome> { cont ->
         val result = try {
             // The 3-argument overload exists only on API 33+. Calling it on
@@ -420,7 +471,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             // down, so the legacy path sets the value and type on the
             // characteristic first — that is the only form API 26-32 has.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                when (g.writeCharacteristic(ch, wire, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)) {
+                when (g.writeCharacteristic(ch, wire, writeType)) {
                     BluetoothGatt.GATT_SUCCESS -> WriteOutcome.SENT
                     BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY -> WriteOutcome.BUSY
                     else -> WriteOutcome.FAILED
@@ -429,7 +480,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                 @Suppress("DEPRECATION")
                 ch.value = wire
                 @Suppress("DEPRECATION")
-                ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                ch.writeType = writeType
                 // Before API 33 false is all there is, and busy is its usual
                 // cause; a genuine failure just costs the bounded retries.
                 @Suppress("DEPRECATION")
@@ -612,6 +663,15 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             // here rather than from onConnectionStateChange is what makes
             // onServicesDiscovered actually fire.
             startDiscovery(g)
+        }
+
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (g !== gatt) return
+            pendingWriteAck?.complete(status)
         }
 
         override fun onDescriptorWrite(

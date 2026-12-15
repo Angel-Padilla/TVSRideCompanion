@@ -142,4 +142,49 @@ internal object Keepalive {
         b[Wire.END_INDEX] = Wire.END.toByte()
         return b
     }
+
+    /**
+     * Build the U368 (`Ronin 225`) `5B 4A` phone-status / clock heartbeat,
+     * transcribed from `U368SendDataToCluster.sendMobileData` (TVS Connect
+     * LATAM 4.5.0) and corroborated byte-for-byte against the parked BLE snoop
+     * trace (`5B 4A 43 78 00 00 11 30 14 11 00 00 0E 0C 1A 00 00 00 00 FF`).
+     */
+    fun buildU368(
+        state: DashState,
+        calendar: Calendar = Calendar.getInstance(),
+    ): ByteArray {
+        val b = ByteArray(Wire.FRAME_SIZE)
+        b[0] = StartId.B5.toByte()
+        b[1] = OutboundId.MOBILE_DATA.toByte()
+        b[2] = packSignalBattery(
+            state.signalBars.coerceIn(0, U368_BAR_MAX),
+            state.batteryBars.coerceIn(0, U368_BAR_MAX),
+        )
+        b[3] = U368_DEFAULT_OVERSPEED_KPH.toByte()
+        b[6] = (if (state.is24Hour) calendar.get(Calendar.HOUR_OF_DAY) else hour12(calendar)).toByte()
+        b[7] = calendar.get(Calendar.MINUTE).toByte()
+        b[8] = calendar.get(Calendar.SECOND).toByte()
+        b[9] = u368MeridiemByte(calendar, state.is24Hour).toByte()
+        b[12] = calendar.get(Calendar.DAY_OF_MONTH).toByte()
+        b[13] = (calendar.get(Calendar.MONTH) + 1).toByte()
+        b[14] = (calendar.get(Calendar.YEAR) % 100).toByte()
+        // Bytes 4..5, 10..11, 15..18 stay zero (no outbound checksum on U368).
+        b[Wire.END_INDEX] = Wire.END.toByte()
+        return b
+    }
+
+    private fun u368MeridiemByte(calendar: Calendar, is24Hour: Boolean): Int {
+        val pm = calendar.get(Calendar.AM_PM) != Calendar.AM
+        return when {
+            is24Hour && pm -> U368_24H_PM
+            is24Hour -> U368_24H_AM
+            pm -> 1
+            else -> 0
+        }
+    }
+
+    private const val U368_BAR_MAX = 4
+    private const val U368_DEFAULT_OVERSPEED_KPH = 120
+    private const val U368_24H_AM = 0x10
+    private const val U368_24H_PM = 0x11
 }

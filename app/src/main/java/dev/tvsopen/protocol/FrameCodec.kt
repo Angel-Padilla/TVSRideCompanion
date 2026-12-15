@@ -44,13 +44,24 @@ sealed interface FrameCodec {
                 ((0 until Wire.END_INDEX).sumOf { plain[it].toInt() } and Wire.BYTE_MASK) == Wire.END
     }
 
-    /** Telemetry format observed on the Mexican Ronin with TVS Connect LATAM 4.5.0. */
+    /** Telemetry format observed on the Mexican Ronin with TVS Connect LATAM 4.5.0 (read-only default). */
     data object RoninU368 : FrameCodec {
-        private const val MASK = 0xEB
+        internal const val MASK = 0xEB
 
         override val supportsWrites = false
         override fun toWire(frame: ByteArray): ByteArray? = null
         override fun fromWire(frame: ByteArray) = xorPayload(frame, MASK)
+    }
+
+    /** Opt-in U368 codec enabling `0xEB`-scrambled outbound `5B 4A` keepalives. */
+    data object RoninU368Keepalive : FrameCodec {
+        override fun toWire(frame: ByteArray) = xorPayload(frame, RoninU368.MASK)
+        override fun fromWire(frame: ByteArray) = xorPayload(frame, RoninU368.MASK)
+    }
+
+    companion object {
+        fun roninU368(allowWrites: Boolean): FrameCodec =
+            if (allowWrites) RoninU368Keepalive else RoninU368
     }
 }
 

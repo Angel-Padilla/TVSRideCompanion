@@ -231,6 +231,7 @@ private fun CapturePane(
     val connection by Session.connection.collectAsStateWithLifecycle()
     val telemetry by Session.telemetry.collectAsStateWithLifecycle()
     val diag by Session.linkDiagnostics.collectAsStateWithLifecycle()
+    val roninKeepalive by controller.roninKeepaliveFlow.collectAsStateWithLifecycle()
     val nowMs = rememberWallClockMs(diag.lastRawAtMs)
     val connected = connection.state == ConnectionState.CONNECTED
     val busy = state.phase != Phase.IDLE
@@ -257,6 +258,8 @@ private fun CapturePane(
             telemetry = telemetry,
             captureState = state,
             nowMs = nowMs,
+            roninKeepalive = roninKeepalive,
+            onRoninKeepaliveChange = controller::setRoninKeepalive,
         )
         if (!busy) {
             Spacer(Modifier.height(6.dp))

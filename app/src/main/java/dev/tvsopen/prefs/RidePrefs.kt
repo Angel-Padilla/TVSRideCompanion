@@ -204,6 +204,18 @@ class RidePrefs private constructor(private val ctx: Context) {
         sp.edit().putBoolean(KEY_KEEP_SCREEN_ON, on).apply()
     }
 
+    private val _roninKeepalive = MutableStateFlow(sp.getBoolean(KEY_RONIN_KEEPALIVE, false))
+
+    /** Opt-in: send `5B 4A` phone-status keepalive on Ronin 225 to wake full telemetry. */
+    var roninKeepalive: Boolean
+        get() = _roninKeepalive.value
+        set(value) {
+            _roninKeepalive.value = value
+            sp.edit().putBoolean(KEY_RONIN_KEEPALIVE, value).apply()
+        }
+
+    val roninKeepaliveFlow: StateFlow<Boolean> = _roninKeepalive.asStateFlow()
+
     /** Mirror message/app notifications (sender and count, never the message text). */
     var mirrorMessages: Boolean
         get() = sp.getBoolean(KEY_MIRROR_MESSAGES, false)
@@ -323,6 +335,7 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_OBSERVED_COMPANION = "observed_companion"
         private const val KEY_COMPANION_ASKED = "companion_asked"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val KEY_RONIN_KEEPALIVE = "ronin_keepalive"
         private const val KEY_FIND_MY_ENABLED = "find_my_enabled"
         private const val KEY_RECENT_DESTINATIONS = "recent_destinations"
         private const val KEY_PARKED_AT = "parked_at"

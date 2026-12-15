@@ -92,6 +92,8 @@
     <!-- Testing -->
     <string name="more_keep_screen_on_title">Keep screen on</string>
     <string name="more_keep_screen_on_body">For testing only. The screen stays awake while this app is open, which uses more battery.</string>
+    <string name="more_ronin_keepalive_title">Ronin 5B 4A keepalive</string>
+    <string name="more_ronin_keepalive_body">Opt-in: send 2 s phone-status / clock heartbeats to wake Speed, RPM, and Gear telemetry on Ronin 225. Off keeps the link strictly read-only.</string>
     <string name="more_home_cards_title">Home screen cards</string>
     <string name="more_home_cards_body">Choose which cards appear on Home. Only cards supported by %1$s can be enabled.</string>
 

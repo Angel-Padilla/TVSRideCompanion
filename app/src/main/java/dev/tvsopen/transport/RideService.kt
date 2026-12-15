@@ -15,6 +15,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.tvsopen.session.ParkedInfo
@@ -36,6 +37,7 @@ import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.FrameInspector
 import dev.tvsopen.protocol.NtorqDriver
 import dev.tvsopen.protocol.ProtocolDriver
+import dev.tvsopen.protocol.RoninU368Driver
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.ClusterAlert
 import dev.tvsopen.session.Session
@@ -308,12 +310,17 @@ class RideService : android.app.Service() {
         // `Nucleus` registers from — and it silently did not when the Ntorq 125
         // Race was added, because a miss here means the generic profile and a
         // dashboard full of `—` rather than an error. One source of truth.
-        val driver = if (model.sharesNtorqProtocol()) {
-            NtorqDriver(model)
-        } else {
-            DriverRegistry.forModel(model)
+        val prefs = RidePrefs.load(this)
+        val driver = when {
+            model.sharesNtorqProtocol() -> NtorqDriver(model)
+            model == VehicleModel.RONIN_U368 -> RoninU368Driver.withKeepalive { prefs.roninKeepalive }
+            else -> DriverRegistry.forModel(model)
         }
-        transport.codec = model.frameCodec()
+        transport.codec = if (model == VehicleModel.RONIN_U368) {
+            FrameCodec.roninU368(allowWrites = prefs.roninKeepalive)
+        } else {
+            model.frameCodec()
+        }
         if (transport.codec != FrameCodec.Plain) {
             Log.i(TAG, "frames for ${model.displayName} are unscrambled in the transport")
         }
@@ -371,6 +378,19 @@ class RideService : android.app.Service() {
                 launch {
                     transport.stageEvents.collect { ev ->
                         Session.onGattStage(ev.stage, ev.detail)
+                    }
+                }
+                if (model == VehicleModel.RONIN_U368) {
+                    launch {
+                        RidePrefs.load(this@RideService).roninKeepaliveFlow.collect { allow ->
+                            transport.codec = FrameCodec.roninU368(allowWrites = allow)
+                            if (allow && transport.state.value == ConnectionState.CONNECTED) {
+                                Log.i(TAG, "Ronin 5B 4A keepalive enabled (opt-in)")
+                                b.startKeepalive(::currentDashState)
+                            } else if (!allow) {
+                                b.stopKeepalive()
+                            }
+                        }
                     }
                 }
                 // …one decoding telemetry into the UI session, answering the
@@ -460,6 +480,9 @@ class RideService : android.app.Service() {
             hadLiveLink = true
             notify("Connected to ${model.displayName}")
             holdWakeLock()
+            if (model == VehicleModel.RONIN_U368) {
+                transport.codec = FrameCodec.roninU368(allowWrites = RidePrefs.load(this@RideService).roninKeepalive)
+            }
             if (!transport.codec.supportsWrites) return
             // Auto-start here, not only from the activity's
             // LaunchedEffect: if the UI process dies while the
@@ -468,7 +491,7 @@ class RideService : android.app.Service() {
             // early-returns when already running, and the
             // toggle's explicit STOP_NAV still wins — the next
             // onInstruction(null) clears it.
-            if (RidePrefs.load(this@RideService).navigationMirroring) {
+            if (driver.capabilities.navigationHud && RidePrefs.load(this@RideService).navigationMirroring) {
                 b.startNavigation()
                 // Turns posted while the link was down were
                 // ignored. Replay the live notification now so
@@ -488,13 +511,7 @@ class RideService : android.app.Service() {
                 Session.alert.value?.let { alert -> sendAlert(drv, t, alert) }
             }
             if (driver.capabilities.keepalive) {
-                b.startKeepalive {
-                    DashState(
-                        timeMillis = System.currentTimeMillis(),
-                        batteryBars = batteryBars(),
-                        signalBars = PhoneStatus.SIGNAL_BARS,
-                    )
-                }
+                b.startKeepalive(::currentDashState)
             }
         }
 
@@ -518,6 +535,13 @@ class RideService : android.app.Service() {
             ?.getIntProperty(pct) ?: -1
         return PhoneStatus.batteryBars(level)
     }
+
+    private fun currentDashState() = DashState(
+        timeMillis = System.currentTimeMillis(),
+        batteryBars = batteryBars(),
+        signalBars = PhoneStatus.SIGNAL_BARS,
+        is24Hour = DateFormat.is24HourFormat(this),
+    )
 
     /**
      * Send the saved rider name when there is a live link, else just remember it.

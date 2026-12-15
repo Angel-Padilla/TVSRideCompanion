@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tvsopen.R
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.VehicleModel
@@ -32,7 +33,29 @@ internal fun LazyListScope.testingSection(
 ) {
     item { SectionLabel(stringResource(R.string.more_section_testing)) }
     item { KeepScreenOnCard(enabled = keepScreenOn, onChange = onKeepScreenOnChange) }
+    if (vehicleModel == VehicleModel.RONIN_U368) {
+        item { RoninKeepaliveCard(prefs = prefs) }
+    }
     item { HomeCardsCard(prefs = prefs, vehicleModel = vehicleModel) }
+}
+
+/** Opt-in `5B 4A` keepalive toggle for Ronin 225 clusters that stay in `5A 18`-only mode otherwise. */
+@Composable
+internal fun RoninKeepaliveCard(
+    prefs: RidePrefs,
+    modifier: Modifier = Modifier,
+) {
+    val enabled by prefs.roninKeepaliveFlow.collectAsStateWithLifecycle()
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            SettingSwitchRow(
+                title = stringResource(R.string.more_ronin_keepalive_title),
+                subtitle = stringResource(R.string.more_ronin_keepalive_body),
+                checked = enabled,
+                onCheckedChange = { prefs.roninKeepalive = it },
+            )
+        }
+    }
 }
 
 /** Testing aid: keeps the screen awake while the app is open. */

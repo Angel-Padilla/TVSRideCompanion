@@ -4,6 +4,9 @@ import dev.tvsopen.Nucleus
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.reduce
 import java.io.File
+import java.util.Calendar
+import java.util.GregorianCalendar
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,6 +118,59 @@ class RoninU368Test {
         assertNull(driver.buildCallerInfo("", null, 0))
         assertNull(driver.buildChallengeResponse(hex(engine)))
         assertNull(codec.toWire(hex(engine)))
+    }
+
+    @Test
+    fun `opt-in Ronin keepalive matches captured 5B 4A bytes and leaves other writes disabled`() {
+        var optedIn = false
+        val gated = RoninU368Driver.withKeepalive { optedIn }
+        assertFalse(gated.capabilities.keepalive)
+        assertNull(gated.buildPing(DashState(timeMillis = 0L, signalBars = 4, batteryBars = 3, is24Hour = true)))
+
+        optedIn = true
+        assertTrue(gated.capabilities.keepalive)
+        assertNull(gated.buildNavControl(NavStep(0, 0, 0, 0, "")))
+        assertNull(gated.buildRiderName("Rider"))
+        assertNull(gated.buildCallerInfo("", null, 0))
+        assertNull(gated.buildChallengeResponse(hex(engine)))
+
+        // Exact timestamp of the first 5B 4A write in the parked Ronin snoop trace:
+        // 2026-12-14 17:48:20 local time, signal=4, battery=3, 24-hour phone clock.
+        val cal24 = GregorianCalendar(2026, Calendar.DECEMBER, 14, 17, 48, 20)
+        val plain24 = Keepalive.buildU368(
+            state = DashState(timeMillis = 0L, signalBars = 4, batteryBars = 3, is24Hour = true),
+            calendar = cal24,
+        )
+        assertArrayEquals(
+            hex("5B 4A 43 78 00 00 11 30 14 11 00 00 0E 0C 1A 00 00 00 00 FF"),
+            plain24,
+        )
+        val writeCodec = FrameCodec.roninU368(allowWrites = true)
+        assertTrue(writeCodec.supportsWrites)
+        assertArrayEquals(
+            hex("5B 4A A8 93 EB EB FA DB FF FA EB EB E5 E7 F1 EB EB EB EB FF"),
+            writeCodec.toWire(plain24),
+        )
+
+        // 12-hour clock variant at 17:48:20 (5:48:20 PM -> hour=0x05, meridiem=0x01)
+        // and 00:05:09 (12:05:09 AM -> hour=0x0C, meridiem=0x00; 24h -> hour=0x00, meridiem=0x10).
+        val plain12Pm = Keepalive.buildU368(
+            state = DashState(timeMillis = 0L, signalBars = 5, batteryBars = 5, is24Hour = false),
+            calendar = cal24,
+        )
+        assertArrayEquals(
+            hex("5B 4A 44 78 00 00 05 30 14 01 00 00 0E 0C 1A 00 00 00 00 FF"),
+            plain12Pm,
+        )
+        val midnight = GregorianCalendar(2026, Calendar.DECEMBER, 14, 0, 5, 9)
+        assertArrayEquals(
+            hex("5B 4A 00 78 00 00 0C 05 09 00 00 00 0E 0C 1A 00 00 00 00 FF"),
+            Keepalive.buildU368(DashState(0L, is24Hour = false), midnight),
+        )
+        assertArrayEquals(
+            hex("5B 4A 00 78 00 00 00 05 09 10 00 00 0E 0C 1A 00 00 00 00 FF"),
+            Keepalive.buildU368(DashState(0L, is24Hour = true), midnight),
+        )
     }
 
     @Test

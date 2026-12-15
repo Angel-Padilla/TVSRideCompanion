@@ -32,6 +32,7 @@ import dev.tvsopen.session.LinkDiagnosticsSnapshot
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.TelemetryHealth
 import dev.tvsopen.trip.TripCaptureController
+import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
 
 /** Viewfinder badge shown during recording, making 0-frame, partial, or stalled telemetry unmistakable on the go. */
@@ -99,11 +100,15 @@ internal fun TelemetryHealthCard(
     telemetry: Telemetry,
     captureState: TripCaptureController.State,
     nowMs: Long,
+    roninKeepalive: Boolean = false,
+    onRoninKeepaliveChange: (Boolean) -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val health = diag.health(nowMs)
     val dotColor = healthDotColor(health, diag.lastSetupFailure != null)
     val warning = TripFormat.preRecordWarning(diag, nowMs)
+    val activeModel = if (connection.model != VehicleModel.UNKNOWN) connection.model else vehicleModel
+    val showRoninOptIn = activeModel == VehicleModel.RONIN_U368 && (expanded || warning != null || roninKeepalive)
 
     Surface(
         onClick = { expanded = !expanded },
@@ -151,6 +156,17 @@ internal fun TelemetryHealthCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+            if (showRoninOptIn) {
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Ronin 5B 4A keepalive (opt-in)",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AppSwitch(checked = roninKeepalive, onCheckedChange = onRoninKeepaliveChange)
+                }
             }
             if (expanded) {
                 Spacer(Modifier.height(8.dp))

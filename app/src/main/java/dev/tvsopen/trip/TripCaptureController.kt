@@ -112,6 +112,11 @@ class TripCaptureController private constructor(private val app: Context) {
     val state: StateFlow<State> get() = liveState
 
     private val prefs = RidePrefs.load(app)
+    val roninKeepaliveFlow: StateFlow<Boolean> get() = prefs.roninKeepaliveFlow
+
+    fun setRoninKeepalive(enabled: Boolean) {
+        prefs.roninKeepalive = enabled
+    }
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val recovery = io.async { recoverTrips() }
 

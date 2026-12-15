@@ -179,6 +179,8 @@ data class DashState(
     /** Official ping bytes [4]/[5]; unused by the enriched layout. */
     val incomingCall: Boolean = false,
     val callMuted: Boolean = false,
+    /** Phone 24-hour clock preference, used by U368 `5B 4A` clock sync. */
+    val is24Hour: Boolean = false,
 )
 
 /** One navigation instruction, provider-agnostic. */

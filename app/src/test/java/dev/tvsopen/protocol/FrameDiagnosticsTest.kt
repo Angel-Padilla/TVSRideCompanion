@@ -40,11 +40,14 @@ class FrameDiagnosticsTest {
     }
 
     @Test
-    fun `cluster ack packets with non-telemetry start byte are classified`() {
+    fun `cluster ack packets and non-telemetry start bytes are classified`() {
         val ack = U368Fixture.hex("5B 42 4A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 17 FF")
         val rej = FrameInspector.inspectRejected(u368, ack)
         assertEquals(FrameDropKind.NON_TELEMETRY_START, rej.kind)
-        assertEquals("non-telemetry packet 5B 42", rej.summary)
+        assertEquals("cluster ack 5B 42", rej.summary)
+
+        val other = U368Fixture.hex("5B 52 41 6E 67 65 6C 00 00 00 00 00 00 00 00 00 00 00 00 FF")
+        assertEquals("non-telemetry packet 5B 52", FrameInspector.inspectRejected(u368, other).summary)
     }
 
     @Test

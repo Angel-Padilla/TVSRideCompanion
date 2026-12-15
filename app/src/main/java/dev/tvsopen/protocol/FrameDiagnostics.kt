@@ -42,6 +42,7 @@ data class FrameRejection(
 object FrameInspector {
     private const val HEAD_BYTES = 4
     private const val CHALLENGE_ID = 0xF2
+    private const val CLUSTER_ACK_ID = 0x42
     private const val RONIN_XOR_MASK = 0xEB
 
     fun inspectRejected(driver: ProtocolDriver, plain: ByteArray): FrameRejection {
@@ -67,7 +68,11 @@ object FrameInspector {
                     FrameDropKind.NON_TELEMETRY_START,
                     plain.size,
                     head,
-                    String.format(Locale.ROOT, "non-telemetry packet %02X %02X", lead, dataId),
+                    if (lead == StartId.B5 && dataId == CLUSTER_ACK_ID) {
+                        "cluster ack 5B 42"
+                    } else {
+                        String.format(Locale.ROOT, "non-telemetry packet %02X %02X", lead, dataId)
+                    },
                 )
             requiresChecksum(driver) && plain[Wire.FRAME_SIZE - 2] != Checksum.compute(plain) ->
                 FrameRejection(
