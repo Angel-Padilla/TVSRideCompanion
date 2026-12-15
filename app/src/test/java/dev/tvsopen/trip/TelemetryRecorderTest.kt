@@ -66,7 +66,28 @@ class TelemetryRecorderTest {
             journal.records,
         )
         assertTrue(journal.complete)
-        assertEquals(RecordingSummary(framesWritten = 2, framesDropped = 0, endUs = 1_000_000, error = null), summary)
+        assertEquals(
+            RecordingSummary(
+                framesWritten = 2,
+                framesDropped = 0,
+                endUs = 1_000_000,
+                error = null,
+                familyCounts = mapOf(0x19 to 2),
+            ),
+            summary,
+        )
+    }
+
+    @Test
+    fun `recorder tracks per-family counts live and in final summary`() = runBlocking<Unit> {
+        val out = StringWriter()
+        val recorder = TelemetryRecorder(TelemetryJournalWriter(out, header), scope, connectedAtStart = true)
+        recorder.onFrame(startNs + 100_000_000L, U368Fixture.engine)
+        recorder.onFrame(startNs + 350_000_000L, U368Fixture.engine)
+        recorder.onFrame(startNs + 600_000_000L, U368Fixture.speed)
+        assertEquals(mapOf(0x18 to 2, 0x10 to 1), recorder.liveFamilyCounts)
+        val summary = recorder.stop(startNs + 1_000_000_000L)
+        assertEquals(mapOf(0x18 to 2, 0x10 to 1), summary.familyCounts)
     }
 
     @Test

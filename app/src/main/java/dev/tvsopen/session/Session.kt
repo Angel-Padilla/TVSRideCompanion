@@ -11,6 +11,7 @@ import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.Field
+import dev.tvsopen.protocol.FrameRejection
 import dev.tvsopen.protocol.MusicInfo
 import dev.tvsopen.protocol.NtorqFrames
 import dev.tvsopen.protocol.VehicleModel
@@ -298,6 +299,9 @@ object Session {
     private val _connection = MutableStateFlow(ConnectionSnapshot())
     val connection: StateFlow<ConnectionSnapshot> = _connection.asStateFlow()
 
+    private val _linkDiagnostics = MutableStateFlow(LinkDiagnosticsSnapshot())
+    val linkDiagnostics: StateFlow<LinkDiagnosticsSnapshot> = _linkDiagnostics.asStateFlow()
+
     private val _parked = MutableStateFlow<ParkedInfo?>(null)
     val parked: StateFlow<ParkedInfo?> = _parked.asStateFlow()
 
@@ -364,6 +368,19 @@ object Session {
     fun reset() = synchronized(lock) {
         _telemetry.value = Telemetry()
         _hud.value = HudState()
+        _linkDiagnostics.value = LinkDiagnosticsSnapshot()
+    }
+
+    fun onGattStage(stage: GattStage, detail: String? = null) {
+        _linkDiagnostics.update { it.onStage(stage, detail) }
+    }
+
+    fun onFrameAccepted(dataId: Int, payloadHash: Int = 0, atMillis: Long = System.currentTimeMillis()) {
+        _linkDiagnostics.update { it.onAccepted(dataId = dataId, atMillis = atMillis, payloadHash = payloadHash) }
+    }
+
+    fun onFrameRejected(rejection: FrameRejection, atMillis: Long = System.currentTimeMillis()) {
+        _linkDiagnostics.update { it.onRejected(rejection, atMillis) }
     }
 
     /** Mirror RideLog state into Session right after start/finish, not only
@@ -409,6 +426,11 @@ object Session {
         val roninLink = previous.model == VehicleModel.RONIN_U368 || model == VehicleModel.RONIN_U368
         if (changedCluster && roninLink) {
             _telemetry.value = Telemetry()
+        }
+        if (state == ConnectionState.DISCONNECTED) {
+            _linkDiagnostics.update {
+                if (it.stage == GattStage.DISCONNECTED) it else it.onStage(GattStage.DISCONNECTED, null)
+            }
         }
         _connection.value = ConnectionSnapshot(state, model, address)
     }

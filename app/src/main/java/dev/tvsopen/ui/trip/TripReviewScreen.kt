@@ -280,6 +280,15 @@ private fun ReviewHeader(state: TripReviewController.State, onBack: () -> Unit) 
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
+            if (!state.loading) {
+                TripFormat.reviewTelemetryIssue(state.manifest, state.journal)?.let { issue ->
+                    Text(
+                        text = issue,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
     }
 }

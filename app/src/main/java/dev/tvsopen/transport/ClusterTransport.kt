@@ -2,8 +2,13 @@ package dev.tvsopen.transport
 
 import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.FrameWriter
+import dev.tvsopen.session.GattStage
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/** Fine-grained GATT setup milestone emitted by a [ClusterTransport]. */
+data class TransportStageEvent(val stage: GattStage, val detail: String? = null)
 
 /**
  * What [LinkController] needs from one link to one cluster.
@@ -22,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface ClusterTransport : FrameWriter {
     val state: StateFlow<ConnectionState>
     val frames: SharedFlow<BleFrame>
+    val stageEvents: SharedFlow<TransportStageEvent>
+        get() = IDLE_STAGE_EVENTS
 
     /** False when the phone has no Bluetooth adapter; names a connect failure. */
     val hasAdapter: Boolean
@@ -37,3 +44,6 @@ interface ClusterTransport : FrameWriter {
 
     suspend fun disconnect()
 }
+
+private val IDLE_STAGE_EVENTS: StateFlow<TransportStageEvent> =
+    MutableStateFlow(TransportStageEvent(GattStage.DISCONNECTED))

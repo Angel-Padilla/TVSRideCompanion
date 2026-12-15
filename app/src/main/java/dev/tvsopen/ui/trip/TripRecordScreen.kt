@@ -25,11 +25,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -59,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -190,8 +187,8 @@ private fun CapturePane(
 
     val connection by Session.connection.collectAsStateWithLifecycle()
     val telemetry by Session.telemetry.collectAsStateWithLifecycle()
-    val tick = rememberSecondTicker()
-    val receiving = remember(telemetry, tick) { telemetry.isFresh() }
+    val diag by Session.linkDiagnostics.collectAsStateWithLifecycle()
+    val nowMs = rememberWallClockMs(diag.lastRawAtMs)
     val connected = connection.state == ConnectionState.CONNECTED
 
     val busy = state.phase != Phase.IDLE
@@ -215,11 +212,25 @@ private fun CapturePane(
                 )
             }
             if (busy) {
-                RecordingBadge(state, receiving, Modifier.align(Alignment.TopStart).padding(12.dp))
+                LiveRecordingOverlay(
+                    state = state,
+                    diag = diag,
+                    telemetry = telemetry,
+                    nowMs = nowMs,
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        StatusLine(TripFormat.vehicleStatus(connected, receiving), active = receiving)
+        Spacer(Modifier.height(10.dp))
+        TelemetryHealthCard(
+            vehicleModel = vehicleModel,
+            connection = connection,
+            diag = diag,
+            telemetry = telemetry,
+            captureState = state,
+            nowMs = nowMs,
+        )
+        Spacer(Modifier.height(6.dp))
         MicrophoneRow(micOn, enabled = !busy) { want ->
             if (want && !ctx.granted(Manifest.permission.RECORD_AUDIO)) {
                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -304,42 +315,6 @@ private fun CameraPermissionPrompt(onAsk: () -> Unit, showSettings: Boolean) {
 }
 
 @Composable
-private fun RecordingBadge(state: TripCaptureController.State, receiving: Boolean, modifier: Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .background(MaterialTheme.colorScheme.error, CircleShape),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "${TripFormat.elapsed(state.recordedNanos)} · " +
-                    if (receiving) "Receiving telemetry" else "No telemetry",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatusLine(text: String, active: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .background(
-                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    CircleShape,
-                ),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text("Vehicle: $text", style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
 private fun LastTrip(result: TripCaptureController.Result, onReview: () -> Unit) {
     TripCard(onClick = onReview.takeIf { result.playable }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +325,9 @@ private fun LastTrip(result: TripCaptureController.Result, onReview: () -> Unit)
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text("Sync: ${TripFormat.sync(result.report)}", style = MaterialTheme.typography.bodySmall)
+                TripFormat.savedTelemetryIssue(result.framesRecorded, result.telemetryDiagnostic)?.let {
+                    ErrorText(it)
+                }
                 result.error?.let { ErrorText(it) }
             }
             if (result.playable) {
@@ -439,6 +417,7 @@ private fun RecordingRow(
                         TripFormat.state(m.state),
                         TripFormat.durationUs(m.video?.durationUs),
                         m.video?.let { "${it.width}×${it.height}" },
+                        m.telemetryFrames?.let { "$it frames" },
                         TripFormat.size(entry.sizeBytes),
                         "audio".takeIf { m.video?.hasAudio == true },
                     ).joinToString(" · "),
@@ -449,6 +428,9 @@ private fun RecordingRow(
                         "Sync: ${TripFormat.sync(SyncReport.from(m.anchors))}",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                TripFormat.savedTelemetryIssue(m.telemetryFrames, m.telemetryDiagnostic)?.let {
+                    ErrorText(it)
                 }
                 m.error?.let { ErrorText(it) }
             }
@@ -518,19 +500,21 @@ private fun HoldOrientationAndScreen(hold: Boolean) {
 }
 
 @Composable
-private fun rememberSecondTicker(): Long {
-    var tick by remember { mutableLongStateOf(0L) }
+private fun rememberWallClockMs(triggerKey: Long): Long {
+    var now by remember(triggerKey) { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                delay(1_000)
-                tick++
+                delay(CLOCK_POLL_MS)
+                now = System.currentTimeMillis()
             }
         }
     }
-    return tick
+    return now
 }
+
+private const val CLOCK_POLL_MS = 500L
 
 private fun Context.granted(permission: String): Boolean =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
