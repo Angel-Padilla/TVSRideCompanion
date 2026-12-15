@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.Session
 import dev.tvsopen.ui.theme.LocalTilePalette
@@ -78,6 +79,8 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
     // frame, so a root collection recomposed the nav bar, Home and Log as well.
     // This screen is the only one showing these values.
     val telemetry by Session.telemetry.collectAsStateWithLifecycle()
+    val connection by Session.connection.collectAsStateWithLifecycle()
+    val isRonin = connection.model == VehicleModel.RONIN_U368
     Column(
         modifier
             .fillMaxSize()
@@ -131,7 +134,24 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("Fuel", LabelGap)
-        FuelGauge(telemetry.fuelBars)
+        if (isRonin) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DistanceStat(
+                    Modifier.weight(1f),
+                    Icons.Filled.LocalGasStation,
+                    telemetry.rawFuelLevel?.toString() ?: "—",
+                    "Fuel (raw)",
+                )
+                DistanceStat(
+                    Modifier.weight(1f),
+                    Icons.Filled.Speed,
+                    telemetry.gearPosition?.takeIf { it in 1..5 }?.toString() ?: "—",
+                    "Gear",
+                )
+            }
+        } else {
+            FuelGauge(telemetry.fuelBars)
+        }
         AlertNotices()
 
         Spacer(Modifier.height(20.dp))
@@ -154,6 +174,23 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
         }
 
         Spacer(Modifier.height(20.dp))
+        if (isRonin) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DistanceStat(
+                    Modifier.weight(1f),
+                    Icons.Filled.Route,
+                    telemetry.tripAKm?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                    "Trip A (km)",
+                )
+                DistanceStat(
+                    Modifier.weight(1f),
+                    Icons.Filled.Route,
+                    telemetry.tripBKm?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                    "Trip B (km)",
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+        }
         SectionLabel("Cluster telemetry", LabelGap)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -167,7 +204,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                 Modifier.weight(1f),
                 Icons.Filled.Thermostat,
                 telemetry.engineTempC?.toString() ?: "—",
-                "Coolant (°C)",
+                if (isRonin) "Engine temp (°C)" else "Coolant (°C)",
             )
         }
         Spacer(Modifier.height(12.dp))

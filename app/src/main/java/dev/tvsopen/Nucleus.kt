@@ -8,15 +8,13 @@ package dev.tvsopen
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.JupiterDriver
 import dev.tvsopen.protocol.NtorqDriver
+import dev.tvsopen.protocol.RoninU368Driver
 import dev.tvsopen.protocol.VehicleModel
 
 object Nucleus {
     fun init() {
-        // Only the Ntorq protocol family has a transcribed frame table.
-        // Raider is bound to the same config upstream, so it gets the same
-        // driver. Every other model falls through to GenericDriver, which still
-        // connects and streams raw frames so a new vehicle can be characterised
-        // without writing a driver first.
+        // Raider uses the Ntorq driver. Models without a dedicated driver
+        // fall through to the framing-only GenericDriver.
         for (m in VehicleModel.entries.filter { it.sharesNtorqProtocol() }) {
             DriverRegistry.register(NtorqDriver(m))
         }
@@ -25,6 +23,7 @@ object Nucleus {
         // variants; only the fuel-byte gate differs.
         DriverRegistry.register(JupiterDriver(VehicleModel.JUPITER_110))
         DriverRegistry.register(JupiterDriver(VehicleModel.JUPITER_125))
+        DriverRegistry.register(RoninU368Driver)
     }
 
     fun describe() = VehicleModel.entries.map { model ->

@@ -448,7 +448,7 @@ private fun DeviceRow(
 /**
  * A shortlist, not the whole enum.
  *
- * `VehicleModel` has eleven values; the ones with no transcribed frame table
+ * The models with no transcribed frame table
  * would connect and then decode nothing useful, so offering them is offering a
  * dead end. UNKNOWN stays because a cluster that advertises no name lands there,
  * and GenericDriver still streams raw frames for capture.
@@ -464,6 +464,7 @@ private val CHOICES = listOf(
     VehicleModel.JUPITER_110,
     VehicleModel.JUPITER_125,
     VehicleModel.APACHE_160,
+    VehicleModel.RONIN_U368,
     VehicleModel.IQUBE,
     VehicleModel.UNKNOWN,
 )

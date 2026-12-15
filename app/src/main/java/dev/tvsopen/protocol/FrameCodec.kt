@@ -6,13 +6,15 @@ package dev.tvsopen.protocol
  */
 sealed interface FrameCodec {
 
-    /** Plain frame as built by a driver -> bytes written to the cluster. */
-    fun toWire(frame: ByteArray): ByteArray
+    val supportsWrites: Boolean get() = true
+
+    /** Plain frame to write, or null for a receive-only codec. */
+    fun toWire(frame: ByteArray): ByteArray?
 
     /** Bytes notified by the cluster -> plain frame for the driver. */
     fun fromWire(frame: ByteArray): ByteArray
 
-    /** Every model except the Ntorq 150 TFT: frames go out as built. */
+    /** Models that exchange plain application payloads. */
     data object Plain : FrameCodec {
         override fun toWire(frame: ByteArray) = frame
         override fun fromWire(frame: ByteArray) = frame
@@ -33,23 +35,28 @@ sealed interface FrameCodec {
      */
     data object Ntorq150Tft : FrameCodec {
         const val KEY = 0xEA
-        private const val FIRST = 2
-        private const val LAST = Wire.FRAME_SIZE - 2
-
-        override fun toWire(frame: ByteArray) = xor(frame)
-        override fun fromWire(frame: ByteArray) = xor(frame)
-
-        /** XOR is its own inverse. Frames of any other size pass through. */
-        private fun xor(frame: ByteArray): ByteArray {
-            if (frame.size != Wire.FRAME_SIZE) return frame
-            val out = frame.copyOf()
-            for (i in FIRST..LAST) out[i] = (out[i].toInt() xor KEY).toByte()
-            return out
-        }
+        override fun toWire(frame: ByteArray) = xorPayload(frame, KEY)
+        override fun fromWire(frame: ByteArray) = xorPayload(frame, KEY)
 
         /** True when an unscrambled inbound frame carries a valid checksum. */
         fun checksumValid(plain: ByteArray): Boolean =
             plain.size == Wire.FRAME_SIZE &&
-                ((0..LAST).sumOf { plain[it].toInt() } and Wire.BYTE_MASK) == Wire.END
+                ((0 until Wire.END_INDEX).sumOf { plain[it].toInt() } and Wire.BYTE_MASK) == Wire.END
     }
+
+    /** Telemetry format observed on the Mexican Ronin with TVS Connect LATAM 4.5.0. */
+    data object RoninU368 : FrameCodec {
+        private const val MASK = 0xEB
+
+        override val supportsWrites = false
+        override fun toWire(frame: ByteArray): ByteArray? = null
+        override fun fromWire(frame: ByteArray) = xorPayload(frame, MASK)
+    }
+}
+
+private fun xorPayload(frame: ByteArray, mask: Int): ByteArray {
+    if (frame.size != Wire.FRAME_SIZE) return frame
+    val result = frame.copyOf()
+    for (i in 2 until Wire.END_INDEX) result[i] = (result[i].toInt() xor mask).toByte()
+    return result
 }

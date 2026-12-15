@@ -38,6 +38,7 @@ enum class VehicleModel(
     JUPITER_125("jupiter125", "Jupiter 125"),
     APACHE_160("apache160", "Apache RTR 160"),
     APACHE_180("apache180", "Apache RTR 180"),
+    RONIN_U368("ronin_u368", "Ronin 225 (read-only)"),
 
     /**
      * Shares `NtorqBLEConnectionConfig` upstream — see [sharesNtorqProtocol].
@@ -65,8 +66,11 @@ enum class VehicleModel(
             this == RAIDER_125 || this == RAIDER_180
 
     /** How this model's frames are transformed on the air. */
-    internal fun frameCodec(): FrameCodec =
-        if (this == NTORQ_150_TFT) FrameCodec.Ntorq150Tft else FrameCodec.Plain
+    internal fun frameCodec(): FrameCodec = when (this) {
+        NTORQ_150_TFT -> FrameCodec.Ntorq150Tft
+        RONIN_U368 -> FrameCodec.RoninU368
+        else -> FrameCodec.Plain
+    }
 
     companion object {
         /** The rider's own bike. Every entry point must agree on this. */
@@ -84,6 +88,7 @@ enum class VehicleModel(
                 // been naming it "Ntorq 150 (SX)" since before the 125 existed.
                 n.contains("NTORQ") -> NTORQ_125_RACE
                 n.contains("JUPITER") -> JUPITER_125
+                n.contains("RONIN") || n.contains("U368") -> RONIN_U368
                 n.contains("APACHE") -> APACHE_160
                 n.contains("RAIDER") -> RAIDER_125
                 n.contains("IQUBE") -> IQUBE

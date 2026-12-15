@@ -278,6 +278,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
      * and an exception in a caller coroutine is not.
      */
     override suspend fun write(bytes: ByteArray): Boolean = writeLock.withLock {
+        if (!codec.supportsWrites) return@withLock false
         // CONNECTED is published at GATT connect, but writeChar is only set
         // after MTU + service discovery. Frames sent from the CONNECTED branch
         // — the rider-name greeting, the first keepalive, the first nav step —
@@ -324,7 +325,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         // otherwise hold writeLock forever, wedging every later writer
         // (keepalive, nav, rider name) with no disconnect ever published.
         // Observed on the simulator link at 21:57: pings simply stopped.
-        val wire = codec.toWire(bytes)
+        val wire = codec.toWire(bytes) ?: return@withLock false
         val ok = withTimeoutOrNull(WRITE_TIMEOUT_MS) {
             // A write without response returns "busy" while the stack still
             // holds the previous one. That result used to be the frame's end:

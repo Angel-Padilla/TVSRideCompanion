@@ -60,6 +60,10 @@ data class Telemetry(
      * is the same number done locally: odometer now minus odometer at connect.
      */
     val odometerAtConnectKm: Double? = null,
+    val rawFuelLevel: Int? = null,
+    val gearPosition: Int? = null,
+    val tripAKm: Double? = null,
+    val tripBKm: Double? = null,
 ) {
     /**
      * Distance travelled on this connection, or null when it cannot be known —
@@ -139,6 +143,7 @@ internal fun Telemetry.reduce(
             fuelBars = frame.field(Field.FUEL_LEVEL)?.toInt()
                 ?.let { if (fuelLowNibble) it and 0x0F else it }
                 ?.takeIf { it in 0..Telemetry.FUEL_BAR_MAX },
+            rawFuelLevel = frame.field(Field.RAW_FUEL_LEVEL)?.toInt(),
             averageSpeedKmh = frame.field(Field.AVERAGE_SPEED)?.toInt() ?: cur.averageSpeedKmh,
             tripStatus = frame.field(Field.TRIP_STATUS)?.toInt() ?: cur.tripStatus,
             topSpeedKmh = frame.field(Field.TOP_SPEED)?.toInt() ?: cur.topSpeedKmh,
@@ -152,6 +157,7 @@ internal fun Telemetry.reduce(
         )
 
         0x11 -> cur.copy(
+            gearPosition = frame.field(Field.GEAR_POSITION)?.toInt() ?: cur.gearPosition,
             serviceDue = (frame.field(Field.SERVICE_REMINDER)?.toInt()?.let { it != 0 })
                 ?: cur.serviceDue,
             milOn = (frame.field(Field.VEHICLE_DIAGNOSTICS)?.toInt()
@@ -164,6 +170,8 @@ internal fun Telemetry.reduce(
         )
 
         0x19 -> cur.copy(
+            tripAKm = scaled(Field.TRIP_A_DISTANCE, 10.0) ?: cur.tripAKm,
+            tripBKm = scaled(Field.TRIP_B_DISTANCE, 10.0) ?: cur.tripBKm,
             avgEconomyKmpl = frame.field(Field.AVERAGE_FUEL_ECONOMY)?.toInt()
                 ?: cur.avgEconomyKmpl,
             instantEconomyKmpl = frame.field(Field.INSTANTANEOUS_FUEL_ECONOMY)?.toInt()
@@ -397,6 +405,11 @@ object Session {
             syncRideFlows()
         }
 
+        val changedCluster = previous.model != model || previous.address != address
+        val roninLink = previous.model == VehicleModel.RONIN_U368 || model == VehicleModel.RONIN_U368
+        if (changedCluster && roninLink) {
+            _telemetry.value = Telemetry()
+        }
         _connection.value = ConnectionSnapshot(state, model, address)
     }
 

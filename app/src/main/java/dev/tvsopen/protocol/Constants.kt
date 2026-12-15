@@ -163,6 +163,7 @@ enum class Field {
     BYTE_9, BYTE_10, BYTE_11, BYTE_12,
     BYTE_13, BYTE_14, BYTE_15, BYTE_16,
     BYTE_17, BYTE_18,
+    RAW_FUEL_LEVEL,
 }
 
 /**

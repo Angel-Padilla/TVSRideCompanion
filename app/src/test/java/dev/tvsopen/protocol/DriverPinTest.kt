@@ -172,7 +172,7 @@ class DriverPinTest {
     }
 
     @Test
-    fun `nucleus init registers ntorq family and jupiter, everything else falls back`() {
+    fun `nucleus init registers ntorq family jupiter and ronin`() {
         registryList().clear()
         Nucleus.init()
         val kinds = VehicleModel.entries.associate {
@@ -187,6 +187,7 @@ class DriverPinTest {
                 "JUPITER_125" to "JupiterDriver",
                 "APACHE_160" to "GenericDriver",
                 "APACHE_180" to "GenericDriver",
+                "RONIN_U368" to "RoninU368Driver",
                 "RAIDER_125" to "NtorqDriver",
                 "RAIDER_180" to "NtorqDriver",
                 "U388" to "GenericDriver",
@@ -197,15 +198,15 @@ class DriverPinTest {
             kinds,
         )
         for (m in VehicleModel.entries) assertEquals(m, DriverRegistry.forModel(m).model)
-        assertEquals(7, registryList().size)
+        assertEquals(8, registryList().size)
     }
 
     @Test
-    fun `nucleus init twice leaves seven drivers, not fourteen`() {
+    fun `nucleus init twice keeps exactly one driver per registered model`() {
         registryList().clear()
         Nucleus.init()
         Nucleus.init()
-        assertEquals(7, registryList().size)
+        assertEquals(8, registryList().size)
     }
 
     @Test
@@ -301,6 +302,7 @@ class DriverPinTest {
                 "ntorq125race|Ntorq 125 Race", "ntorq|Ntorq 150 (SX)", "ntorq150tft|Ntorq 150 TFT",
                 "jupiter110|Jupiter 110", "jupiter125|Jupiter 125",
                 "apache160|Apache RTR 160", "apache180|Apache RTR 180",
+                "ronin_u368|Ronin 225 (read-only)",
                 "raider125|Raider 125", "raider180|Raider 180",
                 "u388|U388", "u399|U399", "iqube|iQube",
                 "unknown|Unknown SmartXonnect vehicle",
