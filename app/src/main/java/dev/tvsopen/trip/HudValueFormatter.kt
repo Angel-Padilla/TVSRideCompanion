@@ -27,7 +27,7 @@ data class FormattedHudReading(
 object HudValueFormatter {
     const val MISSING_TEXT = "—"
 
-    fun format(signal: SignalDef, raw: Long?): FormattedHudReading {
+    fun format(signal: SignalDef, raw: Long?, invertBoolean: Boolean = false): FormattedHudReading {
         if (raw == null) {
             return FormattedHudReading(
                 label = signal.label,
@@ -41,7 +41,7 @@ object HudValueFormatter {
         return when (signal.kind) {
             SignalKind.NUMBER -> formatNumber(signal, raw)
             SignalKind.FLAG -> {
-                val on = raw != 0L
+                val on = if (invertBoolean) raw == 0L else raw != 0L
                 FormattedHudReading(
                     label = signal.label,
                     valueText = if (on) "ON" else "OFF",

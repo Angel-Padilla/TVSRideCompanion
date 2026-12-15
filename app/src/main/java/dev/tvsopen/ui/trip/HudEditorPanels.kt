@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -68,12 +69,14 @@ import dev.tvsopen.trip.ExportMode
 import dev.tvsopen.trip.ExportStatus
 import dev.tvsopen.trip.GaugeStyle
 import dev.tvsopen.trip.HudBooleanIcons
+import dev.tvsopen.trip.HudCanvasRenderer
 import dev.tvsopen.trip.HudColorSwatch
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.MissingValueBehavior
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripTimeline
+import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -112,12 +115,56 @@ private fun SelectedElementFields(
 ) {
     ElementHeaderRow(signal, widget, callbacks)
     PresentationRow(widget, signal, callbacks.onUpdate)
+    val isBooleanWidget = signal?.kind == SignalKind.FLAG ||
+        widget.presentation == Presentation.ICON ||
+        widget.presentation == Presentation.EPHEMERAL
+    if (isBooleanWidget) {
+        InvertBooleanRow(
+            checked = widget.invertBoolean,
+            onCheckedChange = { inverted -> callbacks.onUpdate { it.copy(invertBoolean = inverted) } },
+        )
+    }
     PresentationDetailsSection(widget, signal, callbacks.onUpdate)
     if (widget.presentation != Presentation.EPHEMERAL) {
         MissingValueRow(widget, callbacks.onUpdate)
     }
     PlacementInputsRow(widget, callbacks.onUpdate)
     RotationAndOpacitySection(widget, callbacks.onUpdate)
+}
+
+@Composable
+private fun InvertBooleanRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(ELEMENT_INVERT_BOOLEAN_TAG),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Invert ON / OFF",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = "Flip active state (e.g. kill switch active when bit is 0)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AppSwitch(checked = checked, onCheckedChange = null)
+        }
+    }
 }
 
 @Composable
@@ -233,15 +280,21 @@ private fun PresentationDetailsSection(
     onUpdate: ((HudWidget) -> HudWidget) -> Unit,
 ) {
     when (widget.presentation) {
-        Presentation.GAUGE -> GaugeStyleRow(widget.gaugeStyle) { next ->
-            onUpdate { it.copy(gaugeStyle = next) }
+        Presentation.GAUGE -> {
+            GaugeStyleRow(widget.gaugeStyle) { next ->
+                onUpdate { it.copy(gaugeStyle = next) }
+            }
+            TextAndValueAppearanceSection(widget, onUpdate)
         }
-        Presentation.BAR -> BarStyleRow(widget.barStyle) { next ->
-            onUpdate { it.copy(barStyle = next) }
+        Presentation.BAR -> {
+            BarStyleRow(widget.barStyle) { next ->
+                onUpdate { it.copy(barStyle = next) }
+            }
+            TextAndValueAppearanceSection(widget, onUpdate)
         }
-        Presentation.ICON -> BooleanColorSection(widget, signal, includeOffColor = true, onUpdate = onUpdate)
-        Presentation.EPHEMERAL -> BooleanColorSection(widget, signal, includeOffColor = false, onUpdate = onUpdate)
-        Presentation.VALUE -> Unit
+        Presentation.VALUE -> TextAndValueAppearanceSection(widget, onUpdate)
+        Presentation.ICON -> BooleanColorSection(widget, signal, includeOffState = true, onUpdate = onUpdate)
+        Presentation.EPHEMERAL -> BooleanColorSection(widget, signal, includeOffState = false, onUpdate = onUpdate)
     }
 }
 
@@ -287,14 +340,14 @@ private fun BarStyleRow(selected: BarStyle, onSelect: (BarStyle) -> Unit) {
 private fun BooleanColorSection(
     widget: HudWidget,
     signal: SignalDef?,
-    includeOffColor: Boolean,
+    includeOffState: Boolean,
     onUpdate: ((HudWidget) -> HudWidget) -> Unit,
 ) {
     val label = signal?.label.orEmpty()
     val icon = HudBooleanIcons.iconFor(widget.signalId, label)
     val autoOn = HudBooleanIcons.defaultOnColorFor(widget.signalId, label)
     val autoOff = HudBooleanIcons.defaultOffColorFor(widget.signalId)
-    val subtitle = if (includeOffColor) {
+    val subtitle = if (includeOffState) {
         "SVG icon: ${icon.label}"
     } else {
         "SVG icon: ${icon.label} · Appears fast when ON, fades out when OFF"
@@ -307,7 +360,13 @@ private fun BooleanColorSection(
         swatches = HudBooleanIcons.onColorPalette,
         onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
     )
-    if (includeOffColor) {
+    if (includeOffState) {
+        OpacitySliderRow(
+            label = "ON icon opacity",
+            fraction = widget.iconOnOpacity,
+            sliderTag = ICON_ON_OPACITY_SLIDER_TAG,
+            onFractionChange = { next -> onUpdate { it.copy(iconOnOpacity = next) } },
+        )
         ColorSwatchRow(
             title = "OFF color:",
             autoArgb = autoOff,
@@ -315,7 +374,65 @@ private fun BooleanColorSection(
             swatches = HudBooleanIcons.offColorPalette,
             onSelect = { chosen -> onUpdate { it.copy(offColorArgb = chosen) } },
         )
+        OpacitySliderRow(
+            label = "OFF icon opacity",
+            fraction = widget.iconOffOpacity,
+            sliderTag = ICON_OFF_OPACITY_SLIDER_TAG,
+            onFractionChange = { next -> onUpdate { it.copy(iconOffOpacity = next) } },
+        )
     }
+}
+
+@Composable
+private fun TextAndValueAppearanceSection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    ColorSwatchRow(
+        title = "Text color:",
+        autoArgb = HudCanvasRenderer.COLOR_LABEL,
+        selectedArgb = widget.textColorArgb,
+        swatches = HudCanvasRenderer.textColorPalette,
+        onSelect = { chosen -> onUpdate { it.copy(textColorArgb = chosen) } },
+    )
+    OpacitySliderRow(
+        label = "Text opacity",
+        fraction = widget.textOpacity,
+        sliderTag = TEXT_OPACITY_SLIDER_TAG,
+        onFractionChange = { next -> onUpdate { it.copy(textOpacity = next) } },
+    )
+    ColorSwatchRow(
+        title = "Value color:",
+        autoArgb = HudCanvasRenderer.COLOR_VALUE,
+        selectedArgb = widget.valueColorArgb,
+        swatches = HudCanvasRenderer.valueColorPalette,
+        onSelect = { chosen -> onUpdate { it.copy(valueColorArgb = chosen) } },
+    )
+    OpacitySliderRow(
+        label = "Value opacity",
+        fraction = widget.valueOpacity,
+        sliderTag = VALUE_OPACITY_SLIDER_TAG,
+        onFractionChange = { next -> onUpdate { it.copy(valueOpacity = next) } },
+    )
+}
+
+@Composable
+private fun OpacitySliderRow(
+    label: String,
+    fraction: Float,
+    sliderTag: String,
+    onFractionChange: (Float) -> Unit,
+) {
+    Text(
+        text = "$label (${(fraction * PERCENT_SCALE).roundToInt()}%)",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Slider(
+        value = fraction.coerceIn(0f, 1f),
+        onValueChange = onFractionChange,
+        valueRange = 0f..1f,
+        modifier = Modifier.testTag(sliderTag),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -541,6 +658,11 @@ internal fun ExportStatusBanner(
 }
 
 internal const val ADD_ELEMENT_SEARCH_TAG = "add_element_search"
+internal const val ELEMENT_INVERT_BOOLEAN_TAG = "element_invert_boolean_switch"
+internal const val ICON_ON_OPACITY_SLIDER_TAG = "element_icon_on_opacity_slider"
+internal const val ICON_OFF_OPACITY_SLIDER_TAG = "element_icon_off_opacity_slider"
+internal const val TEXT_OPACITY_SLIDER_TAG = "element_text_opacity_slider"
+internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 
 internal fun filterCatalogSignals(
     catalog: SignalCatalog,
@@ -835,6 +957,107 @@ private fun PresetRow(
             }
         }
     }
+}
+
+/**
+ * Drawer body listing every HUD element currently placed on the clip, ordered
+ * from front layer to back layer, so hidden or ephemeral elements with vanished
+ * backgrounds remain easy to find, select, edit, or delete.
+ */
+@Composable
+internal fun AddedElementsListContent(
+    widgets: List<HudWidget>,
+    catalog: SignalCatalog?,
+    selectedWidgetId: String?,
+    onSelectWidget: (String) -> Unit,
+    onRemoveWidget: (String) -> Unit,
+    onAddElement: () -> Unit,
+) {
+    if (widgets.isEmpty()) {
+        Text(
+            text = "No HUD elements added to this clip yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        Text(
+            text = "Tap any element to highlight it on the video and open its options.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (widget in widgets.asReversed()) {
+            val signal = catalog?.signal(widget.signalId)
+            AddedElementRow(
+                widget = widget,
+                title = signal?.label ?: widget.signalId,
+                selected = widget.id == selectedWidgetId,
+                onSelect = { onSelectWidget(widget.id) },
+                onRemove = { onRemoveWidget(widget.id) },
+            )
+        }
+    }
+    OutlinedButton(
+        onClick = onAddElement,
+        enabled = catalog != null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Add element")
+    }
+}
+
+@Composable
+private fun AddedElementRow(
+    widget: HudWidget,
+    title: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        onClick = onSelect,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("added_element_row_${widget.id}"),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = summarizeWidgetMeta(widget),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Filled.Delete, contentDescription = "Remove $title")
+            }
+        }
+    }
+}
+
+internal fun summarizeWidgetMeta(widget: HudWidget): String {
+    val presentationText = when (widget.presentation) {
+        Presentation.GAUGE -> "Gauge (${widget.gaugeStyle.label})"
+        Presentation.BAR -> "Bar (${widget.barStyle.label})"
+        else -> presentationLabel(widget.presentation)
+    }
+    return listOfNotNull(
+        presentationText,
+        "Inverted".takeIf { widget.invertBoolean },
+        "No BG".takeIf { widget.backgroundOpacity <= 0f },
+        "Layer ${widget.layerOrder + 1}",
+    ).joinToString(" · ")
 }
 
 private const val PERCENT_SCALE = 100f

@@ -140,7 +140,8 @@ internal fun visibleReadingSignature(
             signal == null || widget.opacity <= 0f -> null
             widget.presentation == Presentation.EPHEMERAL -> {
                 val permille = timeline?.let {
-                    (it.ephemeralAlphaAt(signal, journalTimeUs) * EPHEMERAL_SIGNATURE_SCALE).roundToLong()
+                    val alpha = it.ephemeralAlphaAt(signal, journalTimeUs, invert = widget.invertBoolean)
+                    (alpha * EPHEMERAL_SIGNATURE_SCALE).roundToLong()
                 } ?: 0L
                 (permille shl 1) or lostBit
             }

@@ -65,12 +65,20 @@ class HudLayoutTest {
             height = 0.20f,
             rotationDegrees = 720f,
             opacity = 1.5f,
+            iconOnOpacity = 2.0f,
+            iconOffOpacity = -0.3f,
+            textOpacity = Float.NaN,
+            valueOpacity = -1f,
         ).sanitized()
 
         assertEquals(0.85f, clamped.centerX, 1e-6f)
         assertEquals(0.10f, clamped.centerY, 1e-6f)
         assertEquals(360f, clamped.rotationDegrees, 1e-6f)
         assertEquals(1f, clamped.opacity, 1e-6f)
+        assertEquals(1f, clamped.iconOnOpacity, 1e-6f)
+        assertEquals(0f, clamped.iconOffOpacity, 1e-6f)
+        assertEquals(1f, clamped.textOpacity, 1e-6f)
+        assertEquals(0f, clamped.valueOpacity, 1e-6f)
     }
 
     @Test
@@ -98,6 +106,13 @@ class HudLayoutTest {
                 rotationDegrees = 15f,
                 opacity = 0.65f,
                 backgroundOpacity = 0.2f,
+                iconOnOpacity = 0.9f,
+                iconOffOpacity = 0.25f,
+                textColorArgb = HudBooleanIcons.COLOR_ON_CYAN,
+                textOpacity = 0.55f,
+                valueColorArgb = HudBooleanIcons.COLOR_ON_AMBER,
+                valueOpacity = 0.8f,
+                invertBoolean = true,
                 gaugeStyle = GaugeStyle.DIAL,
                 barStyle = BarStyle.SEGMENTED,
                 onColorArgb = HudBooleanIcons.COLOR_ON_AMBER,
@@ -112,16 +127,26 @@ class HudLayoutTest {
         assertEquals(-185L, loaded.hudDelayMs)
         assertFalse(loaded.showLostFrameWarning)
         assertEquals(0.2f, loaded.widget(firstId)!!.backgroundOpacity, 1e-6f)
+        assertEquals(0.9f, loaded.widget(firstId)!!.iconOnOpacity, 1e-6f)
+        assertEquals(0.25f, loaded.widget(firstId)!!.iconOffOpacity, 1e-6f)
+        assertEquals(HudBooleanIcons.COLOR_ON_CYAN, loaded.widget(firstId)!!.textColorArgb)
+        assertEquals(0.55f, loaded.widget(firstId)!!.textOpacity, 1e-6f)
+        assertEquals(HudBooleanIcons.COLOR_ON_AMBER, loaded.widget(firstId)!!.valueColorArgb)
+        assertEquals(0.8f, loaded.widget(firstId)!!.valueOpacity, 1e-6f)
+        assertTrue(loaded.widget(firstId)!!.invertBoolean)
         assertEquals(GaugeStyle.DIAL, loaded.widget(firstId)!!.gaugeStyle)
         assertEquals(BarStyle.SEGMENTED, loaded.widget(firstId)!!.barStyle)
         assertEquals(HudBooleanIcons.COLOR_ON_AMBER, loaded.widget(firstId)!!.onColorArgb)
         assertEquals(HudBooleanIcons.COLOR_OFF_CHARCOAL, loaded.widget(firstId)!!.offColorArgb)
         assertEquals(MissingValueBehavior.HIDE, loaded.widget(firstId)!!.whenMissing)
+    }
 
-        // Legacy saved layouts with "INDICATOR" upgrade cleanly to Presentation.ICON.
-        val legacyJson = HudLayoutCodec.encode(edited).replace("\"VALUE\"", "\"INDICATOR\"")
+    @Test
+    fun `legacy indicator presentation upgrades cleanly to icon`() {
+        val layout = HudLayout().addWidget(speed, isPortrait = true, id = "legacy")
+        val legacyJson = HudLayoutCodec.encode(layout).replace("\"VALUE\"", "\"INDICATOR\"")
         val upgraded = requireNotNull(HudLayoutCodec.decode(legacyJson))
-        assertEquals(Presentation.ICON, upgraded.widget(firstId)!!.presentation)
+        assertEquals(Presentation.ICON, upgraded.widget("legacy")!!.presentation)
     }
 
     @Test
@@ -216,6 +241,23 @@ class HudLayoutTest {
         val flagOn = HudValueFormatter.format(neutral, 1L)
         assertEquals("ON", flagOn.valueText)
         assertEquals(true, flagOn.indicatorActive)
+
+        val invertedOne = HudValueFormatter.format(neutral, 1L, invertBoolean = true)
+        assertEquals("OFF", invertedOne.valueText)
+        assertEquals(false, invertedOne.indicatorActive)
+        val invertedZero = HudValueFormatter.format(neutral, 0L, invertBoolean = true)
+        assertEquals("ON", invertedZero.valueText)
+        assertEquals(true, invertedZero.indicatorActive)
+        val invertedMissing = HudValueFormatter.format(neutral, null, invertBoolean = true)
+        assertFalse(invertedMissing.hasValue)
+        assertEquals("—", invertedMissing.valueText)
+        assertNull(invertedMissing.indicatorActive)
+
+        val killSwitch = requireNotNull(catalog.signal("u368.11.kill_switch"))
+        val killAdded = HudLayout().addWidget(killSwitch, isPortrait = false, id = "kill")
+        assertTrue(killAdded.widget("kill")!!.invertBoolean)
+        val neutralAdded = HudLayout().addWidget(neutral, isPortrait = false, id = "neu")
+        assertFalse(neutralAdded.widget("neu")!!.invertBoolean)
 
         val clock = HudValueFormatter.format(lapTime, (1L shl 16) or (5L shl 8) or 9L)
         assertEquals("01:05:09", clock.valueText)

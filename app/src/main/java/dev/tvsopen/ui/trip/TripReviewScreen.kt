@@ -111,6 +111,9 @@ internal class WidgetEditCallbacks(
 @Suppress("LongParameterList") // cohesive bundle of clip-level review and export callbacks
 internal class ReviewToolActions(
     val onOpenPicker: () -> Unit,
+    val onOpenElementsList: () -> Unit,
+    val onSelectListedElement: (String) -> Unit,
+    val onRemoveListedElement: (String) -> Unit,
     val onOpenPresets: () -> Unit,
     val onOpenSync: () -> Unit,
     val onToggleLostFrameWarning: (Boolean) -> Unit,
@@ -143,43 +146,53 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var showSync by rememberSaveable { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
-    var elementDrawerOpen by rememberSaveable { mutableStateOf(false) }
-    var toolsDrawerOpen by rememberSaveable { mutableStateOf(false) }
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+    var activeDrawer by rememberSaveable { mutableStateOf(ReviewDrawer.NONE) }
     val triggerExport = rememberExportTrigger(tripId, controller)
     val triggerDataframes = rememberDataframeExportTrigger(tripId, controller)
 
     LaunchedEffect(state.selectedWidgetId) {
-        if (state.selectedWidgetId == null) {
-            elementDrawerOpen = false
+        if (state.selectedWidgetId == null && activeDrawer == ReviewDrawer.ELEMENT_OPTIONS) {
+            activeDrawer = ReviewDrawer.NONE
         }
     }
 
     val toolActions = ReviewToolActions(
         onOpenPicker = {
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             showPicker = true
         },
+        onOpenElementsList = {
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.ADDED_ELEMENTS
+        },
+        onSelectListedElement = { widgetId ->
+            controller.selectWidget(widgetId)
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
+        },
+        onRemoveListedElement = controller::removeWidget,
         onOpenPresets = {
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             showPresets = true
         },
         onOpenSync = {
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             showSync = true
         },
         onToggleLostFrameWarning = controller::setShowLostFrameWarning,
         onStartExport = { mode ->
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             val action = if (mode == ExportMode.WITH_HUD) PendingDocAction.WITH_HUD else PendingDocAction.ORIGINAL
             triggerExport(action, mode)
         },
         onExportDataframes = { format ->
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             triggerDataframes(format)
         },
         onCancelExport = controller::cancelExport,
         onRetryExport = {
-            toolsDrawerOpen = false
+            activeDrawer = ReviewDrawer.NONE
             triggerExport(PendingDocAction.RETRY, state.export?.mode ?: ExportMode.WITH_HUD)
         },
     )
@@ -187,16 +200,13 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     ReviewMainContent(
         controller = controller,
         state = state,
-        elementDrawerOpen = elementDrawerOpen,
-        toolsDrawerOpen = toolsDrawerOpen,
+        chromeVisible = chromeVisible,
+        activeDrawer = activeDrawer,
         onBack = onBack,
-        onElementDrawerChange = { open ->
-            elementDrawerOpen = open
-            if (open) toolsDrawerOpen = false
-        },
-        onToolsDrawerChange = { open ->
-            toolsDrawerOpen = open
-            if (open) elementDrawerOpen = false
+        onChromeVisibleChange = { chromeVisible = it },
+        onActiveDrawerChange = { drawer ->
+            if (drawer != ReviewDrawer.NONE) chromeVisible = true
+            activeDrawer = drawer
         },
         toolActions = toolActions,
     )
@@ -208,8 +218,8 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
         showSync = showSync,
         showPresets = showPresets,
         onAddedElement = {
-            toolsDrawerOpen = false
-            elementDrawerOpen = true
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
         },
         onClosePicker = { showPicker = false },
         onCloseSync = { showSync = false },
@@ -277,11 +287,11 @@ private fun rememberDataframeExportTrigger(
 private fun ReviewMainContent(
     controller: TripReviewController,
     state: TripReviewController.State,
-    elementDrawerOpen: Boolean,
-    toolsDrawerOpen: Boolean,
+    chromeVisible: Boolean,
+    activeDrawer: ReviewDrawer,
     onBack: () -> Unit,
-    onElementDrawerChange: (Boolean) -> Unit,
-    onToolsDrawerChange: (Boolean) -> Unit,
+    onChromeVisibleChange: (Boolean) -> Unit,
+    onActiveDrawerChange: (ReviewDrawer) -> Unit,
     toolActions: ReviewToolActions,
 ) {
     when {
@@ -298,11 +308,11 @@ private fun ReviewMainContent(
         else -> ReviewFullScreenBody(
             controller = controller,
             state = state,
-            elementDrawerOpen = elementDrawerOpen,
-            toolsDrawerOpen = toolsDrawerOpen,
+            chromeVisible = chromeVisible,
+            activeDrawer = activeDrawer,
             onBack = onBack,
-            onElementDrawerChange = onElementDrawerChange,
-            onToolsDrawerChange = onToolsDrawerChange,
+            onChromeVisibleChange = onChromeVisibleChange,
+            onActiveDrawerChange = onActiveDrawerChange,
             toolActions = toolActions,
         )
     }
@@ -380,11 +390,11 @@ private fun ReviewDialogs(
 private fun ReviewFullScreenBody(
     controller: TripReviewController,
     state: TripReviewController.State,
-    elementDrawerOpen: Boolean,
-    toolsDrawerOpen: Boolean,
+    chromeVisible: Boolean,
+    activeDrawer: ReviewDrawer,
     onBack: () -> Unit,
-    onElementDrawerChange: (Boolean) -> Unit,
-    onToolsDrawerChange: (Boolean) -> Unit,
+    onChromeVisibleChange: (Boolean) -> Unit,
+    onActiveDrawerChange: (ReviewDrawer) -> Unit,
     toolActions: ReviewToolActions,
 ) {
     Box(
@@ -395,22 +405,31 @@ private fun ReviewFullScreenBody(
         VideoEditorStage(
             controller = controller,
             state = state,
-            onTapSelect = { hitId ->
-                controller.selectWidget(hitId)
-                onElementDrawerChange(hitId != null)
+            showSelectionOverlay = chromeVisible,
+            onTapStage = { hitId ->
+                if (hitId != null) {
+                    controller.selectWidget(hitId)
+                    onChromeVisibleChange(true)
+                    onActiveDrawerChange(ReviewDrawer.ELEMENT_OPTIONS)
+                } else {
+                    val nextVisible = !chromeVisible
+                    onChromeVisibleChange(nextVisible)
+                    if (!nextVisible) {
+                        controller.selectWidget(null)
+                    }
+                }
             },
             onDragSelect = controller::selectWidget,
             modifier = Modifier.fillMaxSize(),
         )
         ReviewInteractiveChrome(
             state = state,
-            elementDrawerOpen = elementDrawerOpen,
-            toolsDrawerOpen = toolsDrawerOpen,
+            chromeVisible = chromeVisible,
+            activeDrawer = activeDrawer,
             onBack = onBack,
             onTogglePlay = controller::togglePlay,
             onSeekUs = controller::seekToUs,
-            onElementDrawerChange = onElementDrawerChange,
-            onToolsDrawerChange = onToolsDrawerChange,
+            onActiveDrawerChange = onActiveDrawerChange,
             elementCallbacksFor = { widgetId ->
                 WidgetEditCallbacks(
                     onUpdate = { transform -> controller.updateWidget(widgetId, transform) },
@@ -427,19 +446,20 @@ private fun ReviewFullScreenBody(
 
 /**
  * Floating top bar, bottom playback scrubber, automatic per-element options
- * drawer, and review/export drawer layered over the full-screen video stage.
+ * drawer, added-elements submenu drawer, and review/export drawer layered over
+ * the full-screen video stage. Tapping empty video hides the floating chrome
+ * while keeping HUD elements rendered on the preview.
  */
 @Suppress("LongParameterList") // stateless chrome layer shared by ReviewFullScreenBody and UI tests
 @Composable
 internal fun ReviewInteractiveChrome(
     state: TripReviewController.State,
-    elementDrawerOpen: Boolean,
-    toolsDrawerOpen: Boolean,
+    chromeVisible: Boolean,
+    activeDrawer: ReviewDrawer,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekUs: (Long) -> Unit,
-    onElementDrawerChange: (Boolean) -> Unit,
-    onToolsDrawerChange: (Boolean) -> Unit,
+    onActiveDrawerChange: (ReviewDrawer) -> Unit,
     elementCallbacksFor: (String) -> WidgetEditCallbacks,
     toolActions: ReviewToolActions,
 ) {
@@ -451,33 +471,39 @@ internal fun ReviewInteractiveChrome(
     val drawerWidget = selected ?: cachedSelected
     val drawerSignal = drawerWidget?.let { state.catalog?.signal(it.signalId) }
     val selectedTitle = drawerSignal?.label ?: drawerWidget?.signalId ?: "Element options"
+    val elementDrawerOpen = activeDrawer == ReviewDrawer.ELEMENT_OPTIONS
+    val elementsDrawerOpen = activeDrawer == ReviewDrawer.ADDED_ELEMENTS
+    val toolsDrawerOpen = activeDrawer == ReviewDrawer.TOOLS
 
     Box(Modifier.fillMaxSize()) {
-        ReviewTopOverlay(
-            state = state,
-            selectedTitle = selected?.let { state.catalog?.signal(it.signalId)?.label ?: it.signalId },
-            showEditPill = selected != null && !elementDrawerOpen,
-            onBack = onBack,
-            onOpenSelectedOptions = { onElementDrawerChange(true) },
-            onOpenPicker = toolActions.onOpenPicker,
-            onOpenTools = { onToolsDrawerChange(true) },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-        ReviewBottomOverlay(
-            state = state,
-            toolsDrawerOpen = toolsDrawerOpen,
-            onTogglePlay = onTogglePlay,
-            onSeekUs = onSeekUs,
-            onCancelExport = toolActions.onCancelExport,
-            onRetryExport = toolActions.onRetryExport,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (chromeVisible) {
+            ReviewTopOverlay(
+                state = state,
+                selectedTitle = selected?.let { state.catalog?.signal(it.signalId)?.label ?: it.signalId },
+                showEditPill = selected != null && !elementDrawerOpen,
+                onBack = onBack,
+                onOpenSelectedOptions = { onActiveDrawerChange(ReviewDrawer.ELEMENT_OPTIONS) },
+                onOpenElementsList = toolActions.onOpenElementsList,
+                onOpenPicker = toolActions.onOpenPicker,
+                onOpenTools = { onActiveDrawerChange(ReviewDrawer.TOOLS) },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+            ReviewBottomOverlay(
+                state = state,
+                toolsDrawerOpen = toolsDrawerOpen,
+                onTogglePlay = onTogglePlay,
+                onSeekUs = onSeekUs,
+                onCancelExport = toolActions.onCancelExport,
+                onRetryExport = toolActions.onRetryExport,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
         ReviewSideDrawer(
             open = elementDrawerOpen && selected != null,
             title = selectedTitle,
             drawerTag = REVIEW_ELEMENT_DRAWER_TAG,
             scrimTag = REVIEW_ELEMENT_SCRIM_TAG,
-            onDismiss = { onElementDrawerChange(false) },
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
         ) {
             drawerWidget?.let { activeWidget ->
                 SelectedElementPanel(
@@ -488,12 +514,29 @@ internal fun ReviewInteractiveChrome(
                 )
             }
         }
+        val orderedWidgets = remember(state.layout) { state.layout.orderedWidgets() }
+        ReviewSideDrawer(
+            open = elementsDrawerOpen,
+            title = "Added elements (${orderedWidgets.size})",
+            drawerTag = REVIEW_ELEMENTS_DRAWER_TAG,
+            scrimTag = REVIEW_ELEMENTS_SCRIM_TAG,
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
+        ) {
+            AddedElementsListContent(
+                widgets = orderedWidgets,
+                catalog = state.catalog,
+                selectedWidgetId = state.selectedWidgetId,
+                onSelectWidget = toolActions.onSelectListedElement,
+                onRemoveWidget = toolActions.onRemoveListedElement,
+                onAddElement = toolActions.onOpenPicker,
+            )
+        }
         ReviewSideDrawer(
             open = toolsDrawerOpen,
             title = "Review & export",
             drawerTag = REVIEW_TOOLS_DRAWER_TAG,
             scrimTag = REVIEW_TOOLS_SCRIM_TAG,
-            onDismiss = { onToolsDrawerChange(false) },
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
         ) {
             ReviewToolsDrawerContent(state = state, actions = toolActions)
         }
@@ -508,6 +551,7 @@ private fun ReviewTopOverlay(
     showEditPill: Boolean,
     onBack: () -> Unit,
     onOpenSelectedOptions: () -> Unit,
+    onOpenElementsList: () -> Unit,
     onOpenPicker: () -> Unit,
     onOpenTools: () -> Unit,
     modifier: Modifier = Modifier,
@@ -542,6 +586,12 @@ private fun ReviewTopOverlay(
                     onClick = onOpenTools,
                 )
             }
+        }
+        FloatingIconButton(
+            onClick = onOpenElementsList,
+            modifier = Modifier.testTag(REVIEW_ELEMENTS_BUTTON_TAG),
+        ) {
+            Icon(Icons.Filled.Layers, contentDescription = "Added elements")
         }
         FloatingIconButton(
             onClick = onOpenPicker,
@@ -648,7 +698,9 @@ private fun ReviewBottomOverlay(
             DataframeStatusPill(message = dfMessage, isError = state.dataframeError)
         }
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(REVIEW_SCRUBBER_TAG),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -694,6 +746,14 @@ private fun ReviewToolsDrawerContent(
         checked = state.layout.showLostFrameWarning,
         onCheckedChange = actions.onToggleLostFrameWarning,
     )
+    OutlinedButton(
+        onClick = actions.onOpenElementsList,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Filled.Layers, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Added elements (${state.layout.widgets.size})")
+    }
     OutlinedButton(
         onClick = actions.onOpenPicker,
         enabled = state.catalog != null,
@@ -832,11 +892,13 @@ private fun DataframeStatusPill(message: String, isError: Boolean) {
     }
 }
 
+@Suppress("LongParameterList") // binds controller, stage state, selection visibility, and gesture callbacks
 @Composable
 private fun VideoEditorStage(
     controller: TripReviewController,
     state: TripReviewController.State,
-    onTapSelect: (String?) -> Unit,
+    showSelectionOverlay: Boolean,
+    onTapStage: (String?) -> Unit,
     onDragSelect: (String) -> Unit,
     modifier: Modifier,
 ) {
@@ -867,13 +929,14 @@ private fun VideoEditorStage(
     Box(
         modifier
             .background(LocalTilePalette.current.blackout)
+            .testTag(REVIEW_STAGE_TAG)
             .onSizeChanged { stageSize = it }
             .hudStageGestures(
                 viewport = viewport,
                 widgets = state.layout.widgets,
                 selectedWidget = state.selectedWidget,
                 handleHitRadiusPx = handleHitPx,
-                onTapSelect = onTapSelect,
+                onTapSelect = onTapStage,
                 onDragSelect = onDragSelect,
                 onUpdateWidget = controller::updateWidget,
             ),
@@ -899,8 +962,10 @@ private fun VideoEditorStage(
                     journalTimeUs = state.currentJournalUs,
                 ),
             )
-            state.selectedWidget?.let { selected ->
-                drawSelectionOverlay(viewport, selected, selectionColor, handleFill)
+            if (showSelectionOverlay) {
+                state.selectedWidget?.let { selected ->
+                    drawSelectionOverlay(viewport, selected, selectionColor, handleFill)
+                }
             }
         }
     }
@@ -936,7 +1001,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSelectionOverla
 
 @Suppress("LongParameterList") // gesture modifier binding viewport state and tap/drag selection callbacks
 @Composable
-private fun Modifier.hudStageGestures(
+internal fun Modifier.hudStageGestures(
     viewport: VideoViewport,
     widgets: List<HudWidget>,
     selectedWidget: HudWidget?,

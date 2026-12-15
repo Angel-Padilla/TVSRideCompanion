@@ -67,17 +67,17 @@ class TripTimeline private constructor(
      * Ramps smoothly over [EPHEMERAL_FADE_US] when a flag turns ON or OFF (or when a BLE disconnect
      * breaks the active hold), so both live Review playback and exported MP4 frames animate identically.
      */
-    fun ephemeralAlphaAt(signal: SignalDef, tUs: Long): Float {
+    fun ephemeralAlphaAt(signal: SignalDef, tUs: Long, invert: Boolean = false): Float {
         val s = series[signal.id] ?: return 0f
         val windowStart = tUs - EPHEMERAL_FADE_US
         val events = collectEphemeralEvents(s, windowStart, tUs)
         var prevT = windowStart
-        var active = isFlagActiveAt(s, windowStart)
+        var active = isFlagActiveAt(s, windowStart, invert)
         var level = if (active) 1f else 0f
         for (eventT in events) {
             val delta = (eventT - prevT).toFloat() / EPHEMERAL_FADE_US.toFloat()
             level = if (active) (level + delta).coerceAtMost(1f) else (level - delta).coerceAtLeast(0f)
-            active = isFlagActiveAt(s, eventT)
+            active = isFlagActiveAt(s, eventT, invert)
             prevT = eventT
         }
         level = seedExactEdge(active, level)
@@ -90,9 +90,10 @@ class TripTimeline private constructor(
         else -> level
     }
 
-    private fun isFlagActiveAt(s: Series, tUs: Long): Boolean {
+    private fun isFlagActiveAt(s: Series, tUs: Long, invert: Boolean): Boolean {
         val idx = s.lastAtOrBefore(tUs)
-        return idx >= 0 && usable(s, idx, tUs) && s.raws[idx] != 0L
+        val rawOn = s.raws.getOrElse(idx) { 0L } != 0L
+        return idx >= 0 && usable(s, idx, tUs) && if (invert) !rawOn else rawOn
     }
 
     private fun collectEphemeralEvents(

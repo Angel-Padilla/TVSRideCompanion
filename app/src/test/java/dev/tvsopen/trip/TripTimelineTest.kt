@@ -244,5 +244,12 @@ class TripTimelineTest {
         assertTrue("edgeOff=$edgeOff", edgeOff < 1f && edgeOff > 0.8f)
         assertEquals(0.5f, midOut, 0.05f)
         assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 2_200_000L), 1e-6f)
+
+        // Inverted boolean flag: stays unlit (0f) before first sample, lights up while raw==0, fades out when raw==1
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 300_000L, invert = true), 1e-6f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 800_000L, invert = true), 1e-6f)
+        assertEquals(0.5f, t.ephemeralAlphaAt(leftTurn, 1_100_000L, invert = true), 0.05f)
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 1_500_000L, invert = true), 1e-6f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 2_250_000L, invert = true), 1e-6f)
     }
 }

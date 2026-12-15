@@ -13,25 +13,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.IntSize
 import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.trip.CaptureState
+import dev.tvsopen.trip.HudBooleanIcons
 import dev.tvsopen.trip.HudLayout
 import dev.tvsopen.trip.HudPresets
 import dev.tvsopen.trip.TripManifest
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.trip.VideoInfo
+import dev.tvsopen.trip.VideoViewport
 import dev.tvsopen.ui.screenshot.DEVICE_QUALIFIERS
 import dev.tvsopen.ui.screenshot.RegisterComposeHostActivity
 import dev.tvsopen.ui.screenshot.SCREENSHOT_SDK
@@ -162,10 +168,102 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithContentDescription("Clear search").performClick()
         composeRule.onNodeWithText("Speed").assertIsDisplayed()
     }
+
+    @Test
+    fun tappingVideoHidesAndRestoresScreenChromeWhileTappingHudElementOpensOptions() {
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(includeStage = true) {}
+            }
+        }
+
+        // Screen chrome starts visible (scrubber progress bar, add button, added elements button, settings button).
+        composeRule.onNodeWithTag(REVIEW_SCRUBBER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_ADD_BUTTON_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_BUTTON_TAG).assertIsDisplayed()
+
+        // Tapping empty video area (top-left of viewport, away from starter HUD elements) hides screen chrome.
+        composeRule.onNodeWithTag(REVIEW_STAGE_TAG).performTouchInput {
+            click(Offset(x = width * 0.25f, y = height * 0.45f))
+        }
+        composeRule.onNodeWithTag(REVIEW_SCRUBBER_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(REVIEW_ADD_BUTTON_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_BUTTON_TAG).assertDoesNotExist()
+
+        // Tapping empty video again restores all screen chrome.
+        composeRule.onNodeWithTag(REVIEW_STAGE_TAG).performTouchInput {
+            click(Offset(x = width * 0.25f, y = height * 0.45f))
+        }
+        composeRule.onNodeWithTag(REVIEW_SCRUBBER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_ADD_BUTTON_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).assertIsDisplayed()
+
+        // Tapping directly on a HUD element (portrait starter Speed at centerX=0.30, centerY=0.86 of fitted 16:9 box)
+        // does NOT hide screen chrome — it selects the element and opens its options drawer.
+        composeRule.onNodeWithTag(REVIEW_STAGE_TAG).performTouchInput {
+            val vp = VideoViewport.fit(width.toFloat(), height.toFloat(), 1920, 1080)
+            click(Offset(x = vp.toPixelX(0.18f), y = vp.toPixelY(0.82f)))
+        }
+        composeRule.onNodeWithTag(REVIEW_SCRUBBER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(REVIEW_ELEMENT_DRAWER_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun addedElementsSubmenuFindsHiddenEphemeralElementAndExposesAppearanceAndInvertControls() {
+        var latestLayout: HudLayout? = null
+        val catalog = RoninU368Signals.catalog
+        val leftTurn = requireNotNull(catalog.signal("u368.11.left_turn"))
+        val initialLayout = HudLayout()
+            .applyPreset(HudPresets.starter(catalog, isPortrait = false))
+            .addWidget(leftTurn, isPortrait = false, presentation = Presentation.EPHEMERAL, id = "eph-turn")
+            .updateWidget("eph-turn") { it.copy(backgroundOpacity = 0f) }
+
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(initialLayout = initialLayout) { latestLayout = it }
+            }
+        }
+
+        // Open Added elements submenu -> lists the vanished-background ephemeral element so it can be spotted again.
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_DRAWER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("Left turn telltale").assertIsDisplayed()
+        composeRule.onNodeWithText("Ephemeral · No BG · Layer 4").assertIsDisplayed()
+
+        // Tapping the listed ephemeral element selects it and slides open its Element Options drawer.
+        composeRule.onNodeWithTag("added_element_row_eph-turn").performClick()
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_DRAWER_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(REVIEW_ELEMENT_DRAWER_TAG).assertIsDisplayed()
+
+        // Invert ON / OFF toggle flips invertBoolean; switching to Icon exposes independent ON and OFF opacity sliders.
+        composeRule.onNodeWithTag(ELEMENT_INVERT_BOOLEAN_TAG).performClick()
+        assertTrue(latestLayout?.widget("eph-turn")?.invertBoolean == true)
+
+        composeRule.onNodeWithText("Icon").performClick()
+        composeRule.onNodeWithTag(ICON_ON_OPACITY_SLIDER_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(ICON_OFF_OPACITY_SLIDER_TAG).performScrollTo().assertIsDisplayed()
+
+        // Selecting a numeric element exposes Text and Value color swatches and opacity sliders.
+        composeRule.onNodeWithContentDescription("Close drawer").performClick()
+        composeRule.onNodeWithTag(SIMULATE_SELECT_SPEED_TAG).performClick()
+        composeRule.onNodeWithTag(TEXT_OPACITY_SLIDER_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(VALUE_OPACITY_SLIDER_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Amber")[0].performScrollTo().performClick()
+        composeRule.onAllNodesWithText("Cyan")[1].performScrollTo().performClick()
+        val updatedSpeed = latestLayout?.orderedWidgets()?.first()
+        assertEquals(HudBooleanIcons.COLOR_ON_AMBER, updatedSpeed?.textColorArgb)
+        assertEquals(HudBooleanIcons.COLOR_ON_CYAN, updatedSpeed?.valueColorArgb)
+    }
 }
 
 @Composable
-private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
+private fun ReviewOverlayHarness(
+    initialLayout: HudLayout? = null,
+    includeStage: Boolean = false,
+    onLayoutChanged: (HudLayout) -> Unit,
+) {
     val catalog = remember { RoninU368Signals.catalog }
     val manifest = remember {
         TripManifest(
@@ -180,55 +278,88 @@ private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
         )
     }
     var layout by remember {
-        mutableStateOf(HudLayout().applyPreset(HudPresets.starter(catalog, isPortrait = false)))
+        mutableStateOf(
+            initialLayout ?: HudLayout().applyPreset(HudPresets.starter(catalog, isPortrait = false)),
+        )
     }
     var selectedId by remember { mutableStateOf<String?>(null) }
-    var elementDrawerOpen by remember { mutableStateOf(false) }
-    var toolsDrawerOpen by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
+    var activeDrawer by remember { mutableStateOf(ReviewDrawer.NONE) }
+    var stageSize by remember { mutableStateOf(IntSize.Zero) }
 
     val speedId = layout.orderedWidgets().first().id
-        val reviewState = TripReviewController.State(
-            loading = false,
-            manifest = manifest,
-            catalog = catalog,
-            journal = dev.tvsopen.trip.Journal(
-                header = dev.tvsopen.trip.JournalHeader("ronin_u368", catalog.id, catalog.revision, 0L, 0L),
-                records = emptyList(),
-                complete = true,
-                skippedLines = 0,
-            ),
-            layout = layout,
-            selectedWidgetId = selectedId,
-            durationUs = 60_000_000L,
-        )
+    val reviewState = TripReviewController.State(
+        loading = false,
+        manifest = manifest,
+        catalog = catalog,
+        journal = dev.tvsopen.trip.Journal(
+            header = dev.tvsopen.trip.JournalHeader("ronin_u368", catalog.id, catalog.revision, 0L, 0L),
+            records = emptyList(),
+            complete = true,
+            skippedLines = 0,
+        ),
+        layout = layout,
+        selectedWidgetId = selectedId,
+        durationUs = 60_000_000L,
+    )
 
     Box(Modifier.fillMaxSize()) {
-        Button(
-            onClick = {
-                selectedId = speedId
-                elementDrawerOpen = true
-                toolsDrawerOpen = false
-            },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .testTag(SIMULATE_SELECT_SPEED_TAG),
-        ) {
-            Text("Select Speed")
+        if (includeStage) {
+            val vp = remember(stageSize) {
+                VideoViewport.fit(stageSize.width.toFloat(), stageSize.height.toFloat(), 1920, 1080)
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .testTag(REVIEW_STAGE_TAG)
+                    .onSizeChanged { stageSize = it }
+                    .hudStageGestures(
+                        viewport = vp,
+                        widgets = layout.widgets,
+                        selectedWidget = selectedId?.let(layout::widget),
+                        handleHitRadiusPx = 48f,
+                        onTapSelect = { hitId ->
+                            if (hitId != null) {
+                                selectedId = hitId
+                                chromeVisible = true
+                                activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
+                            } else {
+                                val next = !chromeVisible
+                                chromeVisible = next
+                                if (!next) selectedId = null
+                            }
+                        },
+                        onDragSelect = { selectedId = it },
+                        onUpdateWidget = { id, transform ->
+                            layout = layout.updateWidget(id, transform)
+                            onLayoutChanged(layout)
+                        },
+                    ),
+            )
+        } else {
+            Button(
+                onClick = {
+                    selectedId = speedId
+                    chromeVisible = true
+                    activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .testTag(SIMULATE_SELECT_SPEED_TAG),
+            ) {
+                Text("Select Speed")
+            }
         }
         ReviewInteractiveChrome(
             state = reviewState,
-            elementDrawerOpen = elementDrawerOpen,
-            toolsDrawerOpen = toolsDrawerOpen,
+            chromeVisible = chromeVisible,
+            activeDrawer = activeDrawer,
             onBack = {},
             onTogglePlay = {},
             onSeekUs = {},
-            onElementDrawerChange = { open ->
-                elementDrawerOpen = open
-                if (open) toolsDrawerOpen = false
-            },
-            onToolsDrawerChange = { open ->
-                toolsDrawerOpen = open
-                if (open) elementDrawerOpen = false
+            onActiveDrawerChange = { drawer ->
+                if (drawer != ReviewDrawer.NONE) chromeVisible = true
+                activeDrawer = drawer
             },
             elementCallbacksFor = { widgetId ->
                 WidgetEditCallbacks(
@@ -242,12 +373,26 @@ private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
                     onRemove = {
                         layout = layout.removeWidget(widgetId)
                         selectedId = null
-                        elementDrawerOpen = false
+                        activeDrawer = ReviewDrawer.NONE
                     },
                 )
             },
             toolActions = ReviewToolActions(
                 onOpenPicker = {},
+                onOpenElementsList = {
+                    chromeVisible = true
+                    activeDrawer = ReviewDrawer.ADDED_ELEMENTS
+                },
+                onSelectListedElement = { widgetId ->
+                    selectedId = widgetId
+                    chromeVisible = true
+                    activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
+                },
+                onRemoveListedElement = { widgetId ->
+                    layout = layout.removeWidget(widgetId)
+                    if (selectedId == widgetId) selectedId = null
+                    onLayoutChanged(layout)
+                },
                 onOpenPresets = {},
                 onOpenSync = {},
                 onToggleLostFrameWarning = { enabled ->

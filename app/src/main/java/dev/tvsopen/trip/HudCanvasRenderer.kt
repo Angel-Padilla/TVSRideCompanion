@@ -20,6 +20,12 @@ data class HudFrame(
     val journalTimeUs: Long,
 )
 
+/** Effective ARGB colors (including per-element text/value opacity) for HUD label/unit text and value readouts. */
+data class HudTextStyle(
+    val textArgb: Int = HudCanvasRenderer.COLOR_LABEL,
+    val valueArgb: Int = HudCanvasRenderer.COLOR_VALUE,
+)
+
 /**
  * Shared Android [Canvas] renderer for trip HUD overlays.
  *
@@ -95,7 +101,8 @@ class HudCanvasRenderer {
         if (alpha > 0) {
             val showLostMark = frame.layout.showLostFrameWarning &&
                 frame.timeline?.isHeldAcrossLossAt(signal, frame.journalTimeUs) == true
-            drawWidget(canvas, viewport, widget, signal, HudValueFormatter.format(signal, raw), alpha, showLostMark)
+            val reading = HudValueFormatter.format(signal, raw, invertBoolean = widget.invertBoolean)
+            drawWidget(canvas, viewport, widget, signal, reading, alpha, showLostMark)
         }
     }
 
@@ -108,7 +115,9 @@ class HudCanvasRenderer {
         val baseOpacity = widget.opacity.coerceIn(0f, 1f)
         return when {
             widget.presentation == Presentation.EPHEMERAL -> {
-                val ephemeral = frame.timeline?.ephemeralAlphaAt(signal, frame.journalTimeUs) ?: 0f
+                val ephemeral = frame.timeline
+                    ?.ephemeralAlphaAt(signal, frame.journalTimeUs, invert = widget.invertBoolean)
+                    ?: 0f
                 (baseOpacity * ephemeral * FULL_ALPHA).roundToInt()
             }
             raw == null && widget.whenMissing == MissingValueBehavior.HIDE -> 0
@@ -147,12 +156,29 @@ class HudCanvasRenderer {
         drawCardBackground(canvas, w, h, widget.backgroundOpacity)
         canvas.clipRect(cardRect)
 
+        val textStyle = resolveTextStyle(widget)
         when (widget.presentation) {
-            Presentation.VALUE -> drawValueCard(canvas, w, h, reading)
-            Presentation.GAUGE -> gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle)
-            Presentation.BAR -> barRenderer.draw(canvas, w, h, reading, widget.barStyle)
-            Presentation.ICON -> drawBooleanIconCard(canvas, w, h, signal, widget, reading.indicatorActive == true)
-            Presentation.EPHEMERAL -> drawBooleanIconCard(canvas, w, h, signal, widget, active = true)
+            Presentation.VALUE -> drawValueCard(canvas, w, h, reading, textStyle)
+            Presentation.GAUGE -> gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle, textStyle)
+            Presentation.BAR -> barRenderer.draw(canvas, w, h, reading, widget.barStyle, textStyle)
+            Presentation.ICON -> drawBooleanIconCard(
+                canvas = canvas,
+                w = w,
+                h = h,
+                signal = signal,
+                widget = widget,
+                active = reading.indicatorActive == true,
+                applyStateOpacity = true,
+            )
+            Presentation.EPHEMERAL -> drawBooleanIconCard(
+                canvas = canvas,
+                w = w,
+                h = h,
+                signal = signal,
+                widget = widget,
+                active = true,
+                applyStateOpacity = false,
+            )
         }
         if (showLostFrameMark) {
             drawLostFrameCornerMark(canvas, w, h)
@@ -204,29 +230,49 @@ class HudCanvasRenderer {
         signal: SignalDef,
         widget: HudWidget,
         active: Boolean,
+        applyStateOpacity: Boolean,
     ) {
         val icon = HudBooleanIcons.iconFor(signal.id, signal.label)
-        val colorArgb = if (active) {
+        val baseColor = if (active) {
             HudBooleanIcons.resolveOnColor(signal.id, signal.label, widget.onColorArgb)
         } else {
             HudBooleanIcons.resolveOffColor(signal.id, widget.offColorArgb)
         }
+        val stateOpacity = when {
+            !applyStateOpacity -> 1f
+            active -> widget.iconOnOpacity
+            else -> widget.iconOffOpacity
+        }
+        val colorArgb = scaleColorAlpha(baseColor, stateOpacity)
+        if ((colorArgb ushr ALPHA_SHIFT) == 0) return
         val padX = w * ICON_PAD_FRACTION
         val padY = h * ICON_PAD_FRACTION
         iconRect.set(-w / 2f + padX, -h / 2f + padY, w / 2f - padX, h / 2f - padY)
         HudBooleanIcons.drawIcon(canvas, icon, iconRect, colorArgb, iconPaint, iconScratchPath)
     }
 
-    private fun drawValueCard(canvas: Canvas, w: Float, h: Float, reading: FormattedHudReading) {
+    private fun drawValueCard(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        reading: FormattedHudReading,
+        textStyle: HudTextStyle,
+    ) {
         val padX = w * PAD_X_FRACTION
         val padY = h * PAD_Y_FRACTION
         val innerW = max(1f, w - padX * 2f)
         val left = -w / 2f + padX
 
+        labelPaint.color = textStyle.textArgb
+        unitPaint.color = textStyle.textArgb
+        valuePaint.color = textStyle.valueArgb
+
         labelPaint.textAlign = Paint.Align.LEFT
         labelPaint.textSize = fitTextSize(labelPaint, reading.label, innerW, h * LABEL_HEIGHT_FRACTION)
         val labelY = -h / 2f + padY - labelPaint.ascent()
-        canvas.drawText(reading.label, left, labelY, labelPaint)
+        if ((labelPaint.color ushr ALPHA_SHIFT) != 0) {
+            canvas.drawText(reading.label, left, labelY, labelPaint)
+        }
 
         valuePaint.textAlign = Paint.Align.LEFT
         val unit = reading.unitText.orEmpty()
@@ -241,8 +287,10 @@ class HudCanvasRenderer {
             unitPaint.textSize *= scale
         }
         val baseline = h / 2f - padY - valuePaint.descent()
-        canvas.drawText(reading.valueText, left, baseline, valuePaint)
-        if (unit.isNotEmpty()) {
+        if ((valuePaint.color ushr ALPHA_SHIFT) != 0) {
+            canvas.drawText(reading.valueText, left, baseline, valuePaint)
+        }
+        if (unit.isNotEmpty() && (unitPaint.color ushr ALPHA_SHIFT) != 0) {
             val unitX = left + valuePaint.measureText(reading.valueText) + gap * (valuePaint.textSize / maxValSize)
             canvas.drawText(unit, unitX, baseline, unitPaint)
         }
@@ -287,6 +335,42 @@ class HudCanvasRenderer {
         private const val VALUE_HEIGHT_FRACTION = 0.44f
         private const val UNIT_TO_VALUE_RATIO = 0.42f
         private const val UNIT_GAP_RATIO = 0.14f
+
+        val textColorPalette: List<HudColorSwatch> = listOf(
+            HudColorSwatch("steel", "Steel", COLOR_LABEL),
+            HudColorSwatch("white", "White", COLOR_VALUE),
+            HudColorSwatch("slate", "Slate", HudBooleanIcons.DEFAULT_OFF_ARGB),
+            HudColorSwatch("cyan", "Cyan", HudBooleanIcons.COLOR_ON_CYAN),
+            HudColorSwatch("blue", "Blue", HudBooleanIcons.COLOR_ON_BLUE),
+            HudColorSwatch("green", "Green", HudBooleanIcons.COLOR_ON_GREEN),
+            HudColorSwatch("amber", "Amber", HudBooleanIcons.COLOR_ON_AMBER),
+            HudColorSwatch("orange", "Orange", HudBooleanIcons.COLOR_ON_ORANGE),
+            HudColorSwatch("red", "Red", HudBooleanIcons.COLOR_ON_RED),
+            HudColorSwatch("violet", "Violet", HudBooleanIcons.COLOR_ON_VIOLET),
+        )
+
+        val valueColorPalette: List<HudColorSwatch> = listOf(
+            HudColorSwatch("white", "White", COLOR_VALUE),
+            HudColorSwatch("steel", "Steel", COLOR_LABEL),
+            HudColorSwatch("cyan", "Cyan", HudBooleanIcons.COLOR_ON_CYAN),
+            HudColorSwatch("blue", "Blue", HudBooleanIcons.COLOR_ON_BLUE),
+            HudColorSwatch("green", "Green", HudBooleanIcons.COLOR_ON_GREEN),
+            HudColorSwatch("amber", "Amber", HudBooleanIcons.COLOR_ON_AMBER),
+            HudColorSwatch("orange", "Orange", HudBooleanIcons.COLOR_ON_ORANGE),
+            HudColorSwatch("red", "Red", HudBooleanIcons.COLOR_ON_RED),
+            HudColorSwatch("violet", "Violet", HudBooleanIcons.COLOR_ON_VIOLET),
+        )
+
+        internal fun resolveTextStyle(widget: HudWidget): HudTextStyle = HudTextStyle(
+            textArgb = scaleColorAlpha(widget.textColorArgb ?: COLOR_LABEL, widget.textOpacity),
+            valueArgb = scaleColorAlpha(widget.valueColorArgb ?: COLOR_VALUE, widget.valueOpacity),
+        )
+
+        internal fun scaleColorAlpha(argb: Int, opacity: Float): Int {
+            val baseAlpha = (argb ushr ALPHA_SHIFT) and FULL_ALPHA
+            val scaled = (baseAlpha * opacity.coerceIn(0f, 1f)).roundToInt()
+            return withAlpha(argb, scaled)
+        }
 
         private fun withAlpha(argb: Int, alpha: Int): Int =
             (alpha.coerceIn(0, FULL_ALPHA) shl ALPHA_SHIFT) or (argb and RGB_MASK)

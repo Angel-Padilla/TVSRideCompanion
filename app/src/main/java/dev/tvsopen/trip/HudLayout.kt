@@ -43,6 +43,13 @@ data class HudWidget(
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
     val backgroundOpacity: Float = 1f,
+    val iconOnOpacity: Float = 1f,
+    val iconOffOpacity: Float = 1f,
+    val textColorArgb: Int? = null,
+    val textOpacity: Float = 1f,
+    val valueColorArgb: Int? = null,
+    val valueOpacity: Float = 1f,
+    val invertBoolean: Boolean = false,
     val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
     val barStyle: BarStyle = BarStyle.CONTINUOUS,
     val onColorArgb: Int? = null,
@@ -59,16 +66,18 @@ data class HudWidget(
         val cx = centerX.takeIf(Float::isFinite)?.coerceIn(halfW, 1f - halfW) ?: HALF
         val cy = centerY.takeIf(Float::isFinite)?.coerceIn(halfH, 1f - halfH) ?: HALF
         val rot = rotationDegrees.takeIf(Float::isFinite)?.coerceIn(-MAX_ROTATION_DEG, MAX_ROTATION_DEG) ?: 0f
-        val alpha = opacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
-        val bgAlpha = backgroundOpacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
         return copy(
             centerX = cx,
             centerY = cy,
             width = w,
             height = h,
             rotationDegrees = rot,
-            opacity = alpha,
-            backgroundOpacity = bgAlpha,
+            opacity = sanitizeOpacity(opacity),
+            backgroundOpacity = sanitizeOpacity(backgroundOpacity),
+            iconOnOpacity = sanitizeOpacity(iconOnOpacity),
+            iconOffOpacity = sanitizeOpacity(iconOffOpacity),
+            textOpacity = sanitizeOpacity(textOpacity),
+            valueOpacity = sanitizeOpacity(valueOpacity),
         )
     }
 
@@ -80,6 +89,8 @@ data class HudWidget(
         internal const val DEFAULT_PORTRAIT_WIDTH = 0.42f
         internal const val DEFAULT_PORTRAIT_HEIGHT = 0.11f
         private const val HALF = 0.5f
+
+        private fun sanitizeOpacity(raw: Float): Float = raw.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
     }
 }
 
@@ -121,6 +132,7 @@ data class HudLayout(
             centerY = HALF + step,
             width = baseW,
             height = baseH,
+            invertBoolean = signal.kind == SignalKind.FLAG && HudBooleanIcons.defaultInvertFor(signal.id),
             layerOrder = nextLayer,
         ).sanitized()
         return copy(revision = revision + 1, widgets = normalizeLayers(orderedWidgets() + created))
@@ -442,6 +454,13 @@ internal object HudLayoutCodec {
                     .put("rotationDegrees", w.rotationDegrees.toDouble())
                     .put("opacity", w.opacity.toDouble())
                     .put("backgroundOpacity", w.backgroundOpacity.toDouble())
+                    .put("iconOnOpacity", w.iconOnOpacity.toDouble())
+                    .put("iconOffOpacity", w.iconOffOpacity.toDouble())
+                    .putOpt("textColorArgb", w.textColorArgb)
+                    .put("textOpacity", w.textOpacity.toDouble())
+                    .putOpt("valueColorArgb", w.valueColorArgb)
+                    .put("valueOpacity", w.valueOpacity.toDouble())
+                    .put("invertBoolean", w.invertBoolean)
                     .put("gaugeStyle", w.gaugeStyle.id)
                     .put("barStyle", w.barStyle.id)
                     .putOpt("onColorArgb", w.onColorArgb)
@@ -465,6 +484,13 @@ internal object HudLayoutCodec {
             rotationDegrees = o.optDouble("rotationDegrees", 0.0).toFloat(),
             opacity = o.optDouble("opacity", 1.0).toFloat(),
             backgroundOpacity = o.optDouble("backgroundOpacity", 1.0).toFloat(),
+            iconOnOpacity = o.optDouble("iconOnOpacity", 1.0).toFloat(),
+            iconOffOpacity = o.optDouble("iconOffOpacity", 1.0).toFloat(),
+            textColorArgb = optNullableInt(o, "textColorArgb"),
+            textOpacity = o.optDouble("textOpacity", 1.0).toFloat(),
+            valueColorArgb = optNullableInt(o, "valueColorArgb"),
+            valueOpacity = o.optDouble("valueOpacity", 1.0).toFloat(),
+            invertBoolean = o.optBoolean("invertBoolean", false),
             gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
             onColorArgb = optNullableInt(o, "onColorArgb"),

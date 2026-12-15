@@ -156,10 +156,16 @@ class TripReviewController(
         selectWidget(copyId)
     }
 
+    fun removeWidget(id: String) {
+        mutateLayout { it.removeWidget(id) }
+        _state.update { s ->
+            if (s.selectedWidgetId == id) s.copy(selectedWidgetId = null) else s
+        }
+    }
+
     fun removeSelected() {
         val id = _state.value.selectedWidgetId ?: return
-        mutateLayout { it.removeWidget(id) }
-        _state.update { it.copy(selectedWidgetId = null) }
+        removeWidget(id)
     }
 
     fun setSyncDelayMs(delayMs: Long) {

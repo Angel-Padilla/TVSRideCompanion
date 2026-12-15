@@ -99,14 +99,19 @@ internal class HudGaugeRenderer {
         textAlign = Paint.Align.CENTER
     }
 
+    @Suppress("LongParameterList") // passes canvas, bounds, formatted reading, style, and resolved text colors
     fun draw(
         canvas: Canvas,
         w: Float,
         h: Float,
         reading: FormattedHudReading,
         style: GaugeStyle = GaugeStyle.ARC,
+        textStyle: HudTextStyle = HudTextStyle(),
     ) {
         if (w < MIN_DRAW_PX || h < MIN_DRAW_PX) return
+        labelPaint.color = textStyle.textArgb
+        unitPaint.color = textStyle.textArgb
+        valuePaint.color = textStyle.valueArgb
         val fraction = sanitizeFraction(reading.gaugeFraction)
         when (style) {
             GaugeStyle.ARC -> drawArc(canvas, w, h, reading, fraction)
@@ -146,7 +151,7 @@ internal class HudGaugeRenderer {
             innerChord,
             radius * ARC_VALUE_SIZE_RATIO,
         )
-        canvas.drawText(reading.valueText, 0f, centerY + valuePaint.textSize * TEXT_CENTER_BIAS, valuePaint)
+        drawVisibleText(canvas, reading.valueText, 0f, centerY + valuePaint.textSize * TEXT_CENTER_BIAS, valuePaint)
 
         val caption = reading.unitText?.takeIf { it.isNotEmpty() }
             ?.let { "${reading.label} · $it" } ?: reading.label
@@ -157,7 +162,7 @@ internal class HudGaugeRenderer {
             w * ARC_CAPTION_WIDTH_FRACTION,
             h * ARC_LABEL_RATIO,
         )
-        canvas.drawText(caption, 0f, h / 2f - h * PAD_Y_FRACTION - labelPaint.descent(), labelPaint)
+        drawVisibleText(canvas, caption, 0f, h / 2f - h * PAD_Y_FRACTION - labelPaint.descent(), labelPaint)
     }
 
     private fun drawDial(
@@ -274,7 +279,7 @@ internal class HudGaugeRenderer {
             h * DIAL_LABEL_RATIO,
         )
         val labelBaseline = h / 2f - h * DIAL_BOTTOM_PAD_FRACTION - labelPaint.descent()
-        canvas.drawText(reading.label, 0f, labelBaseline, labelPaint)
+        drawVisibleText(canvas, reading.label, 0f, labelBaseline, labelPaint)
 
         val shortSide = min(w, h)
         val labelTop = labelBaseline + labelPaint.ascent()
@@ -305,10 +310,10 @@ internal class HudGaugeRenderer {
         val readoutBaseline = (bandTop + bandBottom) / 2f + (-valuePaint.ascent() - valuePaint.descent()) / 2f
 
         valuePaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(reading.valueText, startX, readoutBaseline, valuePaint)
+        drawVisibleText(canvas, reading.valueText, startX, readoutBaseline, valuePaint)
         if (unit.isNotEmpty()) {
             unitPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(unit, startX + valWidth + gap, readoutBaseline, unitPaint)
+            drawVisibleText(canvas, unit, startX + valWidth + gap, readoutBaseline, unitPaint)
         }
     }
 
@@ -344,7 +349,7 @@ internal class HudGaugeRenderer {
         )
         val labelCenterY = -innerRadius * RING_SUBTEXT_OFFSET_RATIO
         val labelBaseline = labelCenterY + (-labelPaint.ascent() - labelPaint.descent()) / 2f
-        canvas.drawText(reading.label, 0f, labelBaseline, labelPaint)
+        drawVisibleText(canvas, reading.label, 0f, labelBaseline, labelPaint)
 
         valuePaint.textAlign = Paint.Align.CENTER
         valuePaint.textSize = fitHudTextSize(
@@ -354,7 +359,7 @@ internal class HudGaugeRenderer {
             innerRadius * RING_VALUE_SIZE_RATIO,
         )
         val valueBaseline = (-valuePaint.ascent() - valuePaint.descent()) / 2f
-        canvas.drawText(reading.valueText, 0f, valueBaseline, valuePaint)
+        drawVisibleText(canvas, reading.valueText, 0f, valueBaseline, valuePaint)
 
         val unit = reading.unitText.orEmpty()
         if (unit.isNotEmpty()) {
@@ -367,7 +372,7 @@ internal class HudGaugeRenderer {
             )
             val unitCenterY = innerRadius * RING_SUBTEXT_OFFSET_RATIO
             val unitBaseline = unitCenterY + (-unitPaint.ascent() - unitPaint.descent()) / 2f
-            canvas.drawText(unit, 0f, unitBaseline, unitPaint)
+            drawVisibleText(canvas, unit, 0f, unitBaseline, unitPaint)
         }
     }
 
@@ -462,14 +467,19 @@ internal class HudBarRenderer {
         textAlign = Paint.Align.RIGHT
     }
 
+    @Suppress("LongParameterList") // passes canvas, bounds, formatted reading, style, and resolved text colors
     fun draw(
         canvas: Canvas,
         w: Float,
         h: Float,
         reading: FormattedHudReading,
         style: BarStyle = BarStyle.CONTINUOUS,
+        textStyle: HudTextStyle = HudTextStyle(),
     ) {
         if (w < MIN_DRAW_PX || h < MIN_DRAW_PX) return
+        labelPaint.color = textStyle.textArgb
+        unitPaint.color = textStyle.textArgb
+        valuePaint.color = textStyle.valueArgb
         val fraction = sanitizeFraction(reading.gaugeFraction)
         drawHeader(canvas, w, h, reading)
         when (style) {
@@ -507,15 +517,15 @@ internal class HudBarRenderer {
         val headerAscent = max(-labelPaint.ascent(), -valuePaint.ascent())
         val headerDescent = max(labelPaint.descent(), valuePaint.descent())
         val baseline = top + headerAscent
-        canvas.drawText(reading.label, left, baseline, labelPaint)
+        drawVisibleText(canvas, reading.label, left, baseline, labelPaint)
 
         if (unit.isNotEmpty()) {
-            canvas.drawText(unit, right, baseline, unitPaint)
+            drawVisibleText(canvas, unit, right, baseline, unitPaint)
             val scaledUnitGap = valuePaint.textSize * BAR_UNIT_GAP_RATIO
             val valueRight = right - unitPaint.measureText(unit) - scaledUnitGap
-            canvas.drawText(reading.valueText, valueRight, baseline, valuePaint)
+            drawVisibleText(canvas, reading.valueText, valueRight, baseline, valuePaint)
         } else {
-            canvas.drawText(reading.valueText, right, baseline, valuePaint)
+            drawVisibleText(canvas, reading.valueText, right, baseline, valuePaint)
         }
 
         val areaTop = baseline + headerDescent + h * BAR_SECTION_GAP_FRACTION
@@ -674,7 +684,14 @@ internal class HudBarRenderer {
 }
 
 private const val REDLINE_FRACTION = 0.85f
+private const val ALPHA_SHIFT = 24
 private const val MIN_DRAW_PX = 4f
+
+private fun drawVisibleText(canvas: Canvas, text: String, x: Float, y: Float, paint: Paint) {
+    if ((paint.color ushr ALPHA_SHIFT) != 0) {
+        canvas.drawText(text, x, y, paint)
+    }
+}
 private const val MIN_TEXT_PX = 6f
 private const val MIN_STROKE_PX = 2f
 private const val MIN_TICK_STROKE_PX = 1.5f
