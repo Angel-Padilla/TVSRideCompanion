@@ -330,7 +330,7 @@ class TripReviewController(
         val catalog = manifest.catalogId?.let(SignalCatalogs::forId)
             ?: VehicleModel.entries.firstOrNull { it.id == manifest.vehicle }?.let(SignalCatalogs::forModel)
         val journal = files.telemetry.takeIf(File::isFile)?.bufferedReader()?.use(TelemetryJournalReader::read)
-        val timeline = if (journal != null && catalog != null) TripTimeline.build(journal, catalog) else null
+        val timeline = journal?.let { TripTimeline.build(it, catalog) }
         val isPortrait = manifest.video?.isPortrait == true
         val layout = store.loadHud(files) ?: defaultLayout(catalog, isPortrait).also {
             runCatching { store.saveHud(files, it) }

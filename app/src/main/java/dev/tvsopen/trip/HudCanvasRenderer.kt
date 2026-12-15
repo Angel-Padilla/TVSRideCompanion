@@ -82,21 +82,19 @@ class HudCanvasRenderer {
 
     /** Render onto [viewport] (the oriented video rectangle inside a player view). */
     fun renderInViewport(canvas: Canvas, viewport: VideoViewport, frame: HudFrame) {
-        val catalog = frame.catalog ?: return
         if (viewport.width <= 0f || viewport.height <= 0f) return
         for (widget in frame.layout.orderedWidgets()) {
-            renderOne(canvas, viewport, catalog, frame, widget)
+            renderOne(canvas, viewport, frame, widget)
         }
     }
 
     private fun renderOne(
         canvas: Canvas,
         viewport: VideoViewport,
-        catalog: SignalCatalog,
         frame: HudFrame,
         widget: HudWidget,
     ) {
-        val signal = catalog.signal(widget.signalId) ?: return
+        val signal = PhoneGpsSignals.resolveSignal(frame.catalog, widget.signalId) ?: return
         val raw = frame.timeline?.rawAt(signal, frame.journalTimeUs)
         val alpha = resolveWidgetAlpha(widget, signal, raw, frame)
         if (alpha > 0) {

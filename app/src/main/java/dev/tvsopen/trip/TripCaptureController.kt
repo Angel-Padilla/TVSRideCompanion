@@ -77,6 +77,8 @@ class TripCaptureController private constructor(private val app: Context) {
         val recordedNanos: Long = 0,
         val clipFrames: Int = 0,
         val clipDropped: Int = 0,
+        val clipGpsFixes: Int = 0,
+        val liveGpsSpeedKmh: Double? = null,
         val clipFamilies: Map<Int, Int> = emptyMap(),
         val clipRejectedStart: Long = 0L,
         val tripId: String? = null,
@@ -132,6 +134,7 @@ class TripCaptureController private constructor(private val app: Context) {
     val capabilities: StateFlow<SupportedVideoCapabilities> = _capabilities.asStateFlow()
 
     private val captureLifecycle = CaptureLifecycle()
+    private val gpsTracker = TripGpsTracker(app)
     private var cameraAeRanges: Set<IntRange> = emptySet()
     private var recorder: Recorder? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -196,6 +199,7 @@ class TripCaptureController private constructor(private val app: Context) {
         audio: Boolean,
         vehicleConnected: Boolean,
         rotation: Int = Surface.ROTATION_0,
+        gps: Boolean = true,
     ) {
         if (_liveState.value.phase != Phase.IDLE) return
         val chosen = _videoSettings.value
@@ -207,6 +211,8 @@ class TripCaptureController private constructor(private val app: Context) {
                 recordedNanos = 0,
                 clipFrames = 0,
                 clipDropped = 0,
+                clipGpsFixes = 0,
+                liveGpsSpeedKmh = null,
                 clipFamilies = emptyMap(),
                 clipRejectedStart = rejectedBase,
                 error = null,
@@ -220,7 +226,7 @@ class TripCaptureController private constructor(private val app: Context) {
                         if (stopBeforeRecord) {
                             abortBeforeRecord(capture)
                         } else {
-                            startCameraRecording(capture, audio, rotation)
+                            startCameraRecording(capture, audio, gps, rotation)
                         }
                     },
                     onFailure = { err ->
@@ -386,7 +392,7 @@ class TripCaptureController private constructor(private val app: Context) {
         }
     }
 
-    private fun startCameraRecording(capture: Active, audio: Boolean, rotation: Int) {
+    private fun startCameraRecording(capture: Active, audio: Boolean, gps: Boolean, rotation: Int) {
         if (!hasPermission(Manifest.permission.CAMERA)) {
             abortWithFailure(capture, "Camera permission is required to record")
             return
@@ -404,7 +410,7 @@ class TripCaptureController private constructor(private val app: Context) {
                     p.bindToLifecycle(captureLifecycle, CameraSelector.DEFAULT_BACK_CAMERA, vc)
                 }
             }
-            record(capture, vc, audio, rotation)
+            record(capture, vc, audio, gps, rotation)
         }
     }
 
@@ -461,15 +467,29 @@ class TripCaptureController private constructor(private val app: Context) {
         capture: Active,
         vc: VideoCapture<Recorder>,
         audio: Boolean,
+        gps: Boolean,
         rotation: Int,
     ) {
         vc.targetRotation = rotation
         val micGranted = audio && hasPermission(Manifest.permission.RECORD_AUDIO)
+        val gpsGranted = gps && gpsTracker.hasLocationPermission()
         TripRecordingService.start(
             context = app,
             withAudio = micGranted,
             statusText = "00:00 · ${capture.settings.summaryLabel}",
+            withGps = gpsGranted,
         )
+        if (gpsGranted) {
+            gpsTracker.start(minMonoNanos = capture.telemetry.monoStartNs) { fix ->
+                capture.telemetry.onGpsFix(fix)
+                _liveState.update {
+                    it.copy(
+                        clipGpsFixes = capture.telemetry.liveGpsFixesQueued,
+                        liveGpsSpeedKmh = capture.telemetry.liveGpsSpeedKmh,
+                    )
+                }
+            }
+        }
         val pending = vc.output
             .prepareRecording(app, FileOutputOptions.Builder(capture.files.video).build())
             .asPersistentRecording()
@@ -481,12 +501,14 @@ class TripCaptureController private constructor(private val app: Context) {
         }.onFailure { err ->
             Log.e(TAG, "recording did not start", err)
             active = null
+            gpsTracker.stop()
             TripRecordingService.stop(app)
             abortWithFailure(capture, "Recording did not start: ${err.message}")
         }
     }
 
     private fun abortWithFailure(capture: Active, uiMessage: String) {
+        gpsTracker.stop()
         releaseCameraIfNoPreview()
         io.launch {
             TelemetryTap.detach(capture.telemetry)
@@ -516,6 +538,8 @@ class TripCaptureController private constructor(private val app: Context) {
                         recordedNanos = recorded,
                         clipFrames = capture.telemetry.liveFramesQueued,
                         clipDropped = capture.telemetry.liveFramesDropped,
+                        clipGpsFixes = capture.telemetry.liveGpsFixesQueued,
+                        liveGpsSpeedKmh = capture.telemetry.liveGpsSpeedKmh,
                         clipFamilies = capture.telemetry.liveFamilyCounts,
                     )
                 }
@@ -539,6 +563,7 @@ class TripCaptureController private constructor(private val app: Context) {
 
     private fun handleFinalize(capture: Active, event: VideoRecordEvent.Finalize, now: Long) {
         active = null
+        gpsTracker.stop()
         TripRecordingService.stop(app)
         releaseCameraIfNoPreview()
         _liveState.update { it.copy(phase = Phase.FINALIZING) }
@@ -579,15 +604,7 @@ class TripCaptureController private constructor(private val app: Context) {
         )
         runCatching { store.save(capture.files, manifest) }.onFailure { Log.e(TAG, "manifest not saved", it) }
         val report = SyncReport.from(anchors)
-        Log.i(
-            TAG,
-            "trip ${manifest.id} $state frames=${summary.framesWritten} dropped=${summary.framesDropped} " +
-                "families=${LinkDiagnosticsSnapshot.formatFamilyCounts(summary.familyCounts)} " +
-                "video=${video?.let { "${it.width}x${it.height}r${it.rotationDegrees} ${it.durationUs}us" }} " +
-                "req=${manifest.requestedQuality}@${manifest.requestedFps}fps " +
-                "startup=${report.startupMs}ms startLag=${report.startEventLagMs}ms " +
-                "spread=${report.earlySpreadMs}ms drift=${report.driftMs}ms",
-        )
+        logFinishedTrip(manifest, summary, video, report)
         val result = Result(
             tripId = manifest.id,
             state = state,
@@ -605,10 +622,30 @@ class TripCaptureController private constructor(private val app: Context) {
                 recordedNanos = 0,
                 clipFrames = 0,
                 clipDropped = 0,
+                clipGpsFixes = 0,
+                liveGpsSpeedKmh = null,
                 clipFamilies = emptyMap(),
                 last = result,
             )
         }
+    }
+
+    private fun logFinishedTrip(
+        manifest: TripManifest,
+        summary: RecordingSummary,
+        video: VideoInfo?,
+        report: SyncReport,
+    ) {
+        val familiesText = LinkDiagnosticsSnapshot.formatFamilyCounts(summary.familyCounts)
+        val videoText = video?.let { "${it.width}x${it.height}r${it.rotationDegrees} ${it.durationUs}us" }
+        Log.i(
+            TAG,
+            "trip ${manifest.id} ${manifest.state} frames=${summary.framesWritten} " +
+                "dropped=${summary.framesDropped} gps=${summary.gpsFixesWritten} families=$familiesText " +
+                "video=$videoText req=${manifest.requestedQuality}@${manifest.requestedFps}fps " +
+                "startup=${report.startupMs}ms startLag=${report.startEventLagMs}ms " +
+                "spread=${report.earlySpreadMs}ms drift=${report.driftMs}ms",
+        )
     }
 
     private fun clipTelemetryDiagnosis(summary: RecordingSummary, rejectedAtStart: Long): String? {
@@ -655,6 +692,7 @@ class TripCaptureController private constructor(private val app: Context) {
     }
 
     private fun abortBeforeRecord(capture: Active) {
+        gpsTracker.stop()
         TripRecordingService.stop(app)
         releaseCameraIfNoPreview()
         val now = SystemClock.elapsedRealtimeNanos()

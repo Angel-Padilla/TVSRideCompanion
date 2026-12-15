@@ -153,5 +153,47 @@ class TripDataframeExporterTest {
 
         val none = filterCatalogSignals(catalog, selectedFrame = null, query = "hyperdrive_warp")
         assertTrue(none.isEmpty())
+
+        // Phone GPS signals merge cleanly into the picker search under "gps" or "speed".
+        val withGps = filterCatalogSignals(
+            catalog = catalog,
+            selectedFrame = null,
+            query = "gps speed",
+            extraSignals = PhoneGpsSignals.signals,
+        )
+        assertEquals(listOf(PhoneGpsSignals.GPS_SPEED_ID), withGps.map { it.id })
+    }
+
+    @Test
+    fun `csv and json exports include recorded gps fixes and speed in kmh`() {
+        val (manifest, baseJournal) = sampleJournal()
+        val gpsFix = GpsRecord(
+            tUs = 1_250_000L,
+            latitude = 19.432608,
+            longitude = -99.133209,
+            speedMps = 20.0f, // 72.0 km/h
+            bearingDeg = 90.0f,
+            altitudeM = 2240.0,
+            accuracyM = 3.2f,
+        )
+        val journal = baseJournal.copy(
+            records = listOf(baseJournal.records.first(), gpsFix) + baseJournal.records.drop(1),
+        )
+
+        val jsonOut = StringBuilder()
+        assertEquals(4, TripDataframeExporter.writeJson(jsonOut, manifest, journal, catalog))
+        val root = JSONObject(jsonOut.toString())
+        assertEquals(1, root.getInt("gpsFixCount"))
+        val exportedFix = root.getJSONArray("gpsFixes").getJSONObject(0)
+        assertEquals(72.0, exportedFix.getDouble("speedKmh"), 1e-3)
+
+        val csvOut = StringBuilder()
+        assertEquals(4, TripDataframeExporter.writeCsv(csvOut, manifest, journal, catalog))
+        val lines = csvOut.toString().trimEnd().lines()
+        val headers = lines[0].split(',')
+        val gpsSpeedCol = headers.indexOf("gps.speed")
+        val gpsRow = lines[1].split(',')
+        assertEquals("GPS", gpsRow[4])
+        assertEquals("72.0", gpsRow[gpsSpeedCol])
     }
 }

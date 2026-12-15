@@ -391,6 +391,32 @@ class HudCanvasRendererTest {
         }
     }
 
+    @Test
+    fun `gps speed widget renders even without a vehicle catalog`() {
+        val header = JournalHeader("unknown", "", 0, monoStartNs = 0L, wallStartMs = 0L)
+        val journal = Journal(
+            header = header,
+            records = listOf(
+                LinkRecord(0, false),
+                GpsRecord(1_000_000L, latitude = 19.4326, longitude = -99.1332, speedMps = 25.0f), // 90.0 km/h
+                EndRecord(3_000_000L),
+            ),
+            complete = true,
+            skippedLines = 0,
+        )
+        val timeline = TripTimeline.build(journal, catalog = null)
+        val layout = HudLayout().addWidget(PhoneGpsSignals.gpsSpeed, isPortrait = false, id = "gps-spd")
+        val bmp = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.TRANSPARENT)
+        renderer.render(
+            canvas = Canvas(bmp),
+            width = bmp.width,
+            height = bmp.height,
+            frame = HudFrame(catalog = null, layout = layout, timeline = timeline, journalTimeUs = 1_500_000L),
+        )
+        assertTrue(nonTransparentCount(bmp) > 1_000)
+    }
+
     private fun maxAlphaIn(bmp: Bitmap): Int {
         var maxA = 0
         for (y in 0 until bmp.height) {

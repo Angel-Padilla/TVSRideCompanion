@@ -74,6 +74,7 @@ import dev.tvsopen.trip.HudColorSwatch
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.MissingValueBehavior
+import dev.tvsopen.trip.PhoneGpsSignals
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.ThresholdComparator
 import dev.tvsopen.trip.ThresholdMode
@@ -179,7 +180,7 @@ private fun ElementHeaderRow(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val title = signal?.label ?: widget.signalId
-            val frameTag = signal?.let { RoninU368Signals.frameLabel(it.frameId) }
+            val frameTag = signal?.let { PhoneGpsSignals.frameLabel(it.frameId) }
             Text(
                 text = listOfNotNull(title, frameTag).joinToString(" · "),
                 style = MaterialTheme.typography.titleSmall,
@@ -860,11 +861,17 @@ internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
 
 internal fun filterCatalogSignals(
-    catalog: SignalCatalog,
+    catalog: SignalCatalog?,
     selectedFrame: Int?,
     query: String,
+    extraSignals: List<SignalDef> = emptyList(),
 ): List<SignalDef> {
-    val base = selectedFrame?.let(catalog::signalsFor) ?: catalog.signals
+    val combined = extraSignals + catalog?.signals.orEmpty()
+    val base = if (selectedFrame == null) {
+        combined
+    } else {
+        combined.filter { it.frameId == selectedFrame }
+    }
     val tokens = query.trim().lowercase(Locale.ROOT).split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
     return if (tokens.isEmpty()) {
         base
@@ -874,22 +881,28 @@ internal fun filterCatalogSignals(
 }
 
 private fun matchesAllTokens(signal: SignalDef, tokens: List<String>): Boolean {
-    val frameLabel = RoninU368Signals.frameLabel(signal.frameId).lowercase(Locale.ROOT)
+    val frameLabel = PhoneGpsSignals.frameLabel(signal.frameId).lowercase(Locale.ROOT)
     val compactFrame = frameLabel.replace(" ", "")
     val kindAlias = if (signal.kind == SignalKind.FLAG) "flag boolean telltale icon" else signal.kind.name
+    val sourceAlias = if (signal.frameId == PhoneGpsSignals.GPS_FRAME_ID) {
+        "gps gnss satellite real ground phone"
+    } else {
+        ""
+    }
     val haystack = buildString {
         append(signal.label.lowercase(Locale.ROOT)).append(' ')
         append(signal.id.lowercase(Locale.ROOT)).append(' ')
         append(frameLabel).append(' ').append(compactFrame).append(' ')
         append(signal.unit?.lowercase(Locale.ROOT).orEmpty()).append(' ')
-        append(kindAlias.lowercase(Locale.ROOT))
+        append(kindAlias.lowercase(Locale.ROOT)).append(' ')
+        append(sourceAlias)
     }
     return tokens.all(haystack::contains)
 }
 
 @Composable
 internal fun AddElementDialog(
-    catalog: SignalCatalog,
+    catalog: SignalCatalog?,
     timeline: TripTimeline?,
     onPick: (SignalDef) -> Unit,
     onDismiss: () -> Unit,
@@ -914,15 +927,17 @@ internal fun AddElementDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AddElementPickerContent(
-    catalog: SignalCatalog,
+    catalog: SignalCatalog?,
     timeline: TripTimeline?,
     onPick: (SignalDef) -> Unit,
+    extraSignals: List<SignalDef> = PhoneGpsSignals.signals,
 ) {
     var selectedFrame by rememberSaveable { mutableStateOf<Int?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
-    val visibleSignals = remember(catalog, selectedFrame, searchQuery) {
-        filterCatalogSignals(catalog, selectedFrame, searchQuery)
+    val totalCount = extraSignals.size + (catalog?.signals?.size ?: 0)
+    val visibleSignals = remember(catalog, selectedFrame, searchQuery, extraSignals) {
+        filterCatalogSignals(catalog, selectedFrame, searchQuery, extraSignals)
     }
     LaunchedEffect(selectedFrame, searchQuery) {
         listState.scrollToItem(0)
@@ -949,9 +964,16 @@ internal fun AddElementPickerContent(
             FilterChip(
                 selected = selectedFrame == null,
                 onClick = { selectedFrame = null },
-                label = { Text("All (${catalog.signals.size})") },
+                label = { Text("All ($totalCount)") },
             )
-            for (frameId in catalog.frameIds) {
+            if (extraSignals.any { it.frameId == PhoneGpsSignals.GPS_FRAME_ID }) {
+                FilterChip(
+                    selected = selectedFrame == PhoneGpsSignals.GPS_FRAME_ID,
+                    onClick = { selectedFrame = PhoneGpsSignals.GPS_FRAME_ID },
+                    label = { Text(PhoneGpsSignals.GPS_FRAME_LABEL) },
+                )
+            }
+            for (frameId in catalog?.frameIds.orEmpty()) {
                 FilterChip(
                     selected = selectedFrame == frameId,
                     onClick = { selectedFrame = frameId },
@@ -995,7 +1017,7 @@ private fun SignalPickerRow(signal: SignalDef, sampleCount: Int, onClick: () -> 
             Column(Modifier.weight(1f)) {
                 Text(signal.label, style = MaterialTheme.typography.titleSmall)
                 val meta = listOfNotNull(
-                    RoninU368Signals.frameLabel(signal.frameId),
+                    PhoneGpsSignals.frameLabel(signal.frameId),
                     signal.unit,
                     "Experimental".takeIf { signal.status == SignalStatus.EXPERIMENTAL },
                 ).joinToString(" · ")
@@ -1181,7 +1203,7 @@ internal fun AddedElementsListContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         for (widget in widgets.asReversed()) {
-            val signal = catalog?.signal(widget.signalId)
+            val signal = PhoneGpsSignals.resolveSignal(catalog, widget.signalId)
             AddedElementRow(
                 widget = widget,
                 title = signal?.label ?: widget.signalId,
@@ -1193,7 +1215,6 @@ internal fun AddedElementsListContent(
     }
     OutlinedButton(
         onClick = onAddElement,
-        enabled = catalog != null,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Icon(Icons.Filled.Add, contentDescription = null)

@@ -161,15 +161,23 @@ class TripReviewDrawerTest {
             }
         }
 
+        composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertIsDisplayed()
         composeRule.onNodeWithTag(ADD_ELEMENT_SEARCH_TAG).performTextInput("turn")
 
         composeRule.onNodeWithText("Left turn telltale").assertIsDisplayed()
         composeRule.onNodeWithText("Right turn telltale").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertDoesNotExist()
+        composeRule.onNodeWithText("GPS speed").assertDoesNotExist()
 
         composeRule.onNodeWithContentDescription("Clear search").performClick()
+        composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertIsDisplayed()
+
+        // Selecting the Phone GPS chip isolates phone GNSS signals.
+        composeRule.onNodeWithText("Phone GPS").performClick()
+        composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
+        composeRule.onNodeWithText("Speed").assertDoesNotExist()
     }
 
     @Test

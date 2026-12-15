@@ -252,4 +252,28 @@ class TripTimelineTest {
         assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 1_500_000L, invert = true), 1e-6f)
         assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 2_250_000L, invert = true), 1e-6f)
     }
+
+    @Test
+    fun `gps speed timeline survives ble disconnect flags brief satellite shadow and expires long tunnel outage`() {
+        val gpsSpeed = PhoneGpsSignals.gpsSpeed
+        val t = timeline(
+            listOf(
+                LinkRecord(0, true),
+                FrameRecord(1_000_000, speedFrame(54)),
+                GpsRecord(1_000_000, latitude = 19.4326, longitude = -99.1332, speedMps = 13.89f), // 50.0 km/h
+                LinkRecord(2_000_000, false), // BLE link drops, phone GPS stays alive!
+            ),
+        )
+        // At 2.5s: BLE speed is broken by LinkRecord(false), while GPS speed (50.0 km/h) stays fresh!
+        assertNull(t.valueAt(speed, 2_500_000L))
+        assertEquals(50.0, t.valueAt(gpsSpeed, 2_500_000L)!!, 0.1)
+        assertFalse(t.isHeldAcrossLossAt(gpsSpeed, 2_500_000L))
+
+        // At 6.0s (5.0s after GPS fix, > 3.5s freshness): held across brief overpass shadow with warning flag.
+        assertEquals(50.0, t.valueAt(gpsSpeed, 6_000_000L)!!, 0.1)
+        assertTrue(t.isHeldAcrossLossAt(gpsSpeed, 6_000_000L))
+
+        // At 12.5s (> 10s without any GPS fix, e.g. long tunnel): expires to null (—) rather than sticking forever.
+        assertNull(t.valueAt(gpsSpeed, 12_500_000L))
+    }
 }

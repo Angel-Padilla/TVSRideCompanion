@@ -77,6 +77,7 @@ import dev.tvsopen.trip.ExportMode
 import dev.tvsopen.trip.HudCanvasRenderer
 import dev.tvsopen.trip.HudFrame
 import dev.tvsopen.trip.HudWidget
+import dev.tvsopen.trip.PhoneGpsSignals
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripDataframeExporter
 import dev.tvsopen.trip.TripExporter
@@ -351,10 +352,9 @@ private fun ReviewDialogs(
     onCloseSync: () -> Unit,
     onClosePresets: () -> Unit,
 ) {
-    val catalog = state.catalog
-    if (showPicker && catalog != null) {
+    if (showPicker) {
         AddElementDialog(
-            catalog = catalog,
+            catalog = state.catalog,
             timeline = state.timeline,
             onPick = { signal ->
                 controller.addElement(signal)
@@ -469,7 +469,7 @@ internal fun ReviewInteractiveChrome(
         cachedSelected = selected
     }
     val drawerWidget = selected ?: cachedSelected
-    val drawerSignal = drawerWidget?.let { state.catalog?.signal(it.signalId) }
+    val drawerSignal = drawerWidget?.let { PhoneGpsSignals.resolveSignal(state.catalog, it.signalId) }
     val selectedTitle = drawerSignal?.label ?: drawerWidget?.signalId ?: "Element options"
     val elementDrawerOpen = activeDrawer == ReviewDrawer.ELEMENT_OPTIONS
     val elementsDrawerOpen = activeDrawer == ReviewDrawer.ADDED_ELEMENTS
@@ -479,7 +479,9 @@ internal fun ReviewInteractiveChrome(
         if (chromeVisible) {
             ReviewTopOverlay(
                 state = state,
-                selectedTitle = selected?.let { state.catalog?.signal(it.signalId)?.label ?: it.signalId },
+                selectedTitle = selected?.let {
+                    PhoneGpsSignals.resolveSignal(state.catalog, it.signalId)?.label ?: it.signalId
+                },
                 showEditPill = selected != null && !elementDrawerOpen,
                 onBack = onBack,
                 onOpenSelectedOptions = { onActiveDrawerChange(ReviewDrawer.ELEMENT_OPTIONS) },
@@ -595,7 +597,6 @@ private fun ReviewTopOverlay(
         }
         FloatingIconButton(
             onClick = onOpenPicker,
-            enabled = state.catalog != null,
             modifier = Modifier.testTag(REVIEW_ADD_BUTTON_TAG),
         ) {
             Icon(Icons.Filled.Add, contentDescription = "Add HUD element")
@@ -756,7 +757,6 @@ private fun ReviewToolsDrawerContent(
     }
     OutlinedButton(
         onClick = actions.onOpenPicker,
-        enabled = state.catalog != null,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Icon(Icons.Filled.Add, contentDescription = null)

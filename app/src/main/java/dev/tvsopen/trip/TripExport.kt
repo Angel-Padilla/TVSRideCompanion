@@ -126,9 +126,8 @@ internal fun visibleReadingSignature(
     timeline: TripTimeline?,
     journalTimeUs: Long,
 ): List<Long?> {
-    if (catalog == null) return emptyList()
     return layout.orderedWidgets().map { widget ->
-        val signal = catalog.signal(widget.signalId)
+        val signal = PhoneGpsSignals.resolveSignal(catalog, widget.signalId)
         val lostBit = if (layout.showLostFrameWarning && signal != null &&
             timeline?.isHeldAcrossLossAt(signal, journalTimeUs) == true
         ) {

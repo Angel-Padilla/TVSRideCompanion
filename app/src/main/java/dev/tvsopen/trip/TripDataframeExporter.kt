@@ -61,14 +61,17 @@ object TripDataframeExporter {
         val signals = catalog?.signals.orEmpty()
         writeCsvHeader(out, signals)
         val zeroOffsetUs = videoZeroOffsetUs(manifest, journal, hudDelayMs)
-        var frameIndex = 0
+        var rowIndex = 0
         for (record in journal.records) {
             if (record is FrameRecord) {
-                writeCsvFrameRow(out, frameIndex, record, journal.header.wallStartMs, zeroOffsetUs, catalog, signals)
-                frameIndex++
+                writeCsvFrameRow(out, rowIndex, record, journal.header.wallStartMs, zeroOffsetUs, catalog, signals)
+                rowIndex++
+            } else if (record is GpsRecord) {
+                writeCsvGpsRow(out, rowIndex, record, journal.header.wallStartMs, zeroOffsetUs, signals.size)
+                rowIndex++
             }
         }
-        return frameIndex
+        return rowIndex
     }
 
     /**
@@ -86,11 +89,13 @@ object TripDataframeExporter {
     ): Int {
         val zeroOffsetUs = videoZeroOffsetUs(manifest, journal, hudDelayMs)
         val totalFrames = journal.records.count { it is FrameRecord }
+        val totalGpsFixes = journal.records.count { it is GpsRecord }
         val totalDropped = journal.records.filterIsInstance<GapRecord>().sumOf { it.dropped }
 
         out.append("{\n")
-        appendJsonMeta(out, manifest, journal, hudDelayMs, totalFrames, totalDropped)
+        appendJsonMeta(out, manifest, journal, hudDelayMs, totalFrames, totalGpsFixes, totalDropped)
         appendJsonEvents(out, journal)
+        appendJsonGpsFixes(out, journal, zeroOffsetUs)
         out.append("  \"frames\": [")
         var frameIndex = 0
         for (record in journal.records) {
@@ -103,7 +108,7 @@ object TripDataframeExporter {
         }
         if (frameIndex > 0) out.append("\n  ")
         out.append("]\n}\n")
-        return frameIndex
+        return frameIndex + totalGpsFixes
     }
 
     /** Export [journal] to a user-chosen document [uri] on [Dispatchers.IO]. */
@@ -134,7 +139,7 @@ object TripDataframeExporter {
         for (sig in signals) {
             out.append(',').append(csvCell(sig.id))
         }
-        out.append('\n')
+        out.append(",gps.speed,gps.latitude,gps.longitude,gps.bearing_deg,gps.altitude_m,gps.accuracy_m\n")
     }
 
     @Suppress("LongParameterList") // single CSV row emitter over pre-resolved offsets and signal columns
@@ -166,6 +171,35 @@ object TripDataframeExporter {
                 out.append(csvCell(formatCsvSignalValue(sig, raw)))
             }
         }
+        out.append(",,,,,,\n")
+    }
+
+    @Suppress("LongParameterList") // single CSV GPS fix row emitter
+    private fun writeCsvGpsRow(
+        out: Appendable,
+        rowIndex: Int,
+        record: GpsRecord,
+        wallStartMs: Long,
+        zeroOffsetUs: Long,
+        bleSignalCount: Int,
+    ) {
+        val videoTimeMs = (record.tUs - zeroOffsetUs) / MICROS_PER_MILLI_DOUBLE
+        val wallTimeMs = wallStartMs + record.tUs / MICROS_PER_MILLI_LONG
+        out.append(rowIndex.toString()).append(',')
+        out.append(record.tUs.toString()).append(',')
+        out.append(String.format(Locale.ROOT, "%.1f", videoTimeMs)).append(',')
+        out.append(wallTimeMs.toString()).append(",GPS,")
+        repeat(bleSignalCount) { out.append(',') }
+        out.append(',')
+        record.speedMps?.let { out.append(String.format(Locale.ROOT, "%.1f", it * GpsSpeedResolver.MPS_TO_KMH)) }
+        out.append(',').append(String.format(Locale.ROOT, "%.6f", record.latitude))
+        out.append(',').append(String.format(Locale.ROOT, "%.6f", record.longitude))
+        out.append(',')
+        record.bearingDeg?.let { out.append(String.format(Locale.ROOT, "%.1f", it)) }
+        out.append(',')
+        record.altitudeM?.let { out.append(String.format(Locale.ROOT, "%.1f", it)) }
+        out.append(',')
+        record.accuracyM?.let { out.append(String.format(Locale.ROOT, "%.1f", it)) }
         out.append('\n')
     }
 
@@ -176,6 +210,7 @@ object TripDataframeExporter {
         journal: Journal,
         hudDelayMs: Long,
         totalFrames: Int,
+        totalGpsFixes: Int,
         totalDropped: Int,
     ) {
         out.append("  \"format\": ").append(JSONObject.quote(JSON_FORMAT_ID)).append(",\n")
@@ -189,6 +224,7 @@ object TripDataframeExporter {
         out.append("  \"hudDelayMs\": ").append(hudDelayMs.toString()).append(",\n")
         out.append("  \"complete\": ").append(journal.complete.toString()).append(",\n")
         out.append("  \"frameCount\": ").append(totalFrames.toString()).append(",\n")
+        out.append("  \"gpsFixCount\": ").append(totalGpsFixes.toString()).append(",\n")
         out.append("  \"droppedFrames\": ").append(totalDropped.toString()).append(",\n")
     }
 
@@ -203,11 +239,41 @@ object TripDataframeExporter {
                     "{\"type\":\"gap\",\"journalTimeUs\":${record.tUs},\"dropped\":${record.dropped}}"
                 is EndRecord ->
                     "{\"type\":\"end\",\"journalTimeUs\":${record.tUs}}"
-                is FrameRecord -> null
+                is FrameRecord, is GpsRecord -> null
             }
             if (line != null) {
                 if (count > 0) out.append(',')
                 out.append("\n    ").append(line)
+                count++
+            }
+        }
+        if (count > 0) out.append("\n  ")
+        out.append("],\n")
+    }
+
+    private fun appendJsonGpsFixes(out: Appendable, journal: Journal, zeroOffsetUs: Long) {
+        out.append("  \"gpsFixes\": [")
+        var count = 0
+        for (record in journal.records) {
+            if (record is GpsRecord) {
+                if (count > 0) out.append(',')
+                val videoTimeMs = (record.tUs - zeroOffsetUs) / MICROS_PER_MILLI_DOUBLE
+                val wallTimeMs = journal.header.wallStartMs + record.tUs / MICROS_PER_MILLI_LONG
+                out.append("\n    {")
+                out.append("\"journalTimeUs\":").append(record.tUs.toString())
+                out.append(",\"videoTimeMs\":").append(String.format(Locale.ROOT, "%.1f", videoTimeMs))
+                out.append(",\"wallTimeMs\":").append(wallTimeMs.toString())
+                out.append(",\"latitude\":").append(String.format(Locale.ROOT, "%.6f", record.latitude))
+                out.append(",\"longitude\":").append(String.format(Locale.ROOT, "%.6f", record.longitude))
+                record.speedMps?.let { mps ->
+                    out.append(",\"speedMps\":").append(String.format(Locale.ROOT, "%.2f", mps))
+                    out.append(",\"speedKmh\":")
+                        .append(String.format(Locale.ROOT, "%.1f", mps * GpsSpeedResolver.MPS_TO_KMH))
+                }
+                record.bearingDeg?.let { out.append(",\"bearingDeg\":").append(String.format(Locale.ROOT, "%.1f", it)) }
+                record.altitudeM?.let { out.append(",\"altitudeM\":").append(String.format(Locale.ROOT, "%.1f", it)) }
+                record.accuracyM?.let { out.append(",\"accuracyM\":").append(String.format(Locale.ROOT, "%.1f", it)) }
+                out.append('}')
                 count++
             }
         }
