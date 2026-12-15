@@ -17,10 +17,11 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,14 +32,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +66,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -98,6 +103,7 @@ private enum class TripPage { CAPTURE, RECORDINGS }
 
 private const val BLACKOUT_HINT_MS = 3_000L
 private const val MIN_SCREEN_BRIGHTNESS = 0.01f
+private const val FLOATING_SURFACE_ALPHA = 0.88f
 
 /**
  * Trip Record: a full-screen takeover from Home with camera capture, quality
@@ -152,19 +158,21 @@ fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
     // Leaving Trip Record while a clip is recording keeps it running in the background.
     BackHandler(onBack = onClose)
 
-    Column(Modifier.fillMaxSize()) {
-        TripTopBar(page = page, onBack = onClose, onSelectPage = { page = it })
-        when (page) {
-            TripPage.CAPTURE -> CapturePane(
-                controller = controller,
-                state = state,
-                videoSettings = videoSettings,
-                vehicleModel = vehicleModel,
-                onScreenOff = { screenOff = true },
-                onOpenReview = { reviewTripId = it },
-                modifier = Modifier.weight(1f),
-            )
-            TripPage.RECORDINGS -> RecordingsPane(
+    when (page) {
+        TripPage.CAPTURE -> CapturePane(
+            controller = controller,
+            state = state,
+            videoSettings = videoSettings,
+            vehicleModel = vehicleModel,
+            onBack = onClose,
+            onOpenRecordings = { page = TripPage.RECORDINGS },
+            onScreenOff = { screenOff = true },
+            onOpenReview = { reviewTripId = it },
+            modifier = Modifier.fillMaxSize(),
+        )
+        TripPage.RECORDINGS -> Column(Modifier.fillMaxSize()) {
+            TripTopBar(page = page, onBack = onClose, onSelectPage = { page = it })
+            RecordingsPane(
                 controller = controller,
                 state = state,
                 onOpenReview = { reviewTripId = it },
@@ -209,6 +217,8 @@ private fun CapturePane(
     state: TripCaptureController.State,
     videoSettings: TripVideoSettings,
     vehicleModel: VehicleModel,
+    onBack: () -> Unit,
+    onOpenRecordings: () -> Unit,
     onScreenOff: () -> Unit,
     onOpenReview: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -227,6 +237,7 @@ private fun CapturePane(
 
     var micOn by rememberSaveable { mutableStateOf(false) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micOn = it }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     val connection by Session.connection.collectAsStateWithLifecycle()
     val telemetry by Session.telemetry.collectAsStateWithLifecycle()
@@ -235,61 +246,33 @@ private fun CapturePane(
     val nowMs = rememberWallClockMs(diag.lastRawAtMs)
     val connected = connection.state == ConnectionState.CONNECTED
     val busy = state.phase != Phase.IDLE
-    val previewView = remember(ctx) { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER } }
+    val previewView = remember(ctx) {
+        PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+    }
 
-    Column(modifier.padding(horizontal = 16.dp)) {
-        PreviewFrame(
+    Box(modifier.fillMaxSize()) {
+        CameraBackdrop(
             controller = controller,
             previewView = previewView,
             cameraGranted = cameraGranted,
             cameraAsked = cameraAsked,
+            onAskCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+        )
+        CaptureTopBar(
             state = state,
             diag = diag,
             telemetry = telemetry,
             nowMs = nowMs,
-            onAskCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
-            modifier = Modifier.weight(1f),
+            onBack = onBack,
+            onOpenRecordings = onOpenRecordings,
+            onOpenSettings = { settingsOpen = true },
+            modifier = Modifier.align(Alignment.TopCenter),
         )
-        Spacer(Modifier.height(10.dp))
-        TelemetryHealthCard(
-            vehicleModel = vehicleModel,
-            connection = connection,
-            diag = diag,
-            telemetry = telemetry,
-            captureState = state,
-            nowMs = nowMs,
-            roninKeepalive = roninKeepalive,
-            onRoninKeepaliveChange = controller::setRoninKeepalive,
-        )
-        if (!busy) {
-            Spacer(Modifier.height(6.dp))
-            VideoSettingsSection(
-                settings = videoSettings,
-                capabilities = capabilities,
-                onSelectQuality = controller::setQuality,
-                onSelectFrameRate = controller::setFrameRate,
-            )
-            MicrophoneRow(micOn, enabled = true) { want ->
-                if (want && !ctx.granted(Manifest.permission.RECORD_AUDIO)) {
-                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    micOn = want
-                }
-            }
-        } else {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Continues recording if you switch to Maps, leave this screen, or turn screen off.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        state.error?.let { ErrorText(it) }
-        Spacer(Modifier.height(8.dp))
-        CaptureActionRow(
-            phase = state.phase,
+        CaptureBottomControls(
+            state = state,
             cameraGranted = cameraGranted,
             onScreenOff = onScreenOff,
+            onOpenReview = onOpenReview,
             onToggleRecord = {
                 if (busy) {
                     controller.stop()
@@ -302,32 +285,59 @@ private fun CapturePane(
                     )
                 }
             },
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
-        state.last?.takeIf { !busy }?.let {
-            Spacer(Modifier.height(8.dp))
-            LastTrip(it, onReview = { onOpenReview(it.tripId) })
+        CaptureSettingsDrawer(
+            open = settingsOpen,
+            onDismiss = { settingsOpen = false },
+        ) {
+            VideoSettingsSection(
+                settings = videoSettings,
+                capabilities = capabilities,
+                onSelectQuality = controller::setQuality,
+                onSelectFrameRate = controller::setFrameRate,
+                enabled = !busy,
+            )
+            MicrophoneRow(on = micOn, enabled = !busy) { want ->
+                if (want && !ctx.granted(Manifest.permission.RECORD_AUDIO)) {
+                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    micOn = want
+                }
+            }
+            if (busy) {
+                Text(
+                    "Continues recording if you switch to Maps, leave this screen, or turn screen off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TelemetryHealthCard(
+                vehicleModel = vehicleModel,
+                connection = connection,
+                diag = diag,
+                telemetry = telemetry,
+                captureState = state,
+                nowMs = nowMs,
+                roninKeepalive = roninKeepalive,
+                onRoninKeepaliveChange = controller::setRoninKeepalive,
+            )
         }
-        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun PreviewFrame(
+private fun CameraBackdrop(
     controller: TripCaptureController,
     previewView: PreviewView,
     cameraGranted: Boolean,
     cameraAsked: Boolean,
-    state: TripCaptureController.State,
-    diag: LinkDiagnosticsSnapshot,
-    telemetry: Telemetry,
-    nowMs: Long,
     onAskCamera: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)),
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (cameraGranted) {
@@ -335,71 +345,217 @@ private fun PreviewFrame(
         } else {
             CameraPermissionPrompt(onAsk = onAskCamera, showSettings = cameraAsked)
         }
-        if (state.phase != Phase.IDLE) {
-            LiveRecordingOverlay(
-                state = state,
-                diag = diag,
-                telemetry = telemetry,
-                nowMs = nowMs,
-                modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+    }
+}
+
+@Composable
+internal fun CaptureTopBar(
+    state: TripCaptureController.State,
+    diag: LinkDiagnosticsSnapshot,
+    telemetry: Telemetry,
+    nowMs: Long,
+    onBack: () -> Unit,
+    onOpenRecordings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val busy = state.phase != Phase.IDLE
+    val translucentSurface = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_SURFACE_ALPHA)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = if (busy) Alignment.Top else Alignment.CenterVertically,
+    ) {
+        Surface(
+            onClick = onBack,
+            modifier = Modifier.size(40.dp),
+            shape = CircleShape,
+            color = translucentSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (busy) {
+                LiveRecordingOverlay(
+                    state = state,
+                    diag = diag,
+                    telemetry = telemetry,
+                    nowMs = nowMs,
+                )
+            } else {
+                TelemetryStatusPill(
+                    diag = diag,
+                    nowMs = nowMs,
+                    onClick = onOpenSettings,
+                )
+            }
+        }
+        Surface(
+            onClick = onOpenRecordings,
+            modifier = Modifier.height(40.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = translucentSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Box(
+                Modifier.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Recordings", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Surface(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag(CAPTURE_SETTINGS_BUTTON_TAG),
+            shape = CircleShape,
+            color = translucentSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Tune, contentDescription = "Capture settings")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryStatusPill(
+    diag: LinkDiagnosticsSnapshot,
+    nowMs: Long,
+    onClick: () -> Unit,
+) {
+    val health = diag.health(nowMs)
+    val warning = TripFormat.preRecordWarning(diag, nowMs)
+    val dotColor = healthDotColor(health, diag.lastSetupFailure != null)
+    val borderColor = if (warning != null) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.height(40.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_SURFACE_ALPHA),
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = TripFormat.liveTelemetryHeadline(diag, nowMs),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun VideoSettingsSection(
+private fun CaptureBottomControls(
+    state: TripCaptureController.State,
+    cameraGranted: Boolean,
+    onScreenOff: () -> Unit,
+    onOpenReview: (String) -> Unit,
+    onToggleRecord: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val busy = state.phase != Phase.IDLE
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        state.error?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_SURFACE_ALPHA),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    ErrorText(err)
+                }
+            }
+        }
+        state.last?.takeIf { !busy }?.let { lastResult ->
+            LastTrip(lastResult, onReview = { onOpenReview(lastResult.tripId) })
+        }
+        CaptureActionRow(
+            phase = state.phase,
+            cameraGranted = cameraGranted,
+            onScreenOff = onScreenOff,
+            onToggleRecord = onToggleRecord,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VideoSettingsSection(
     settings: TripVideoSettings,
     capabilities: SupportedVideoCapabilities,
     onSelectQuality: (TripVideoQuality) -> Unit,
     onSelectFrameRate: (TripFrameRate) -> Unit,
+    enabled: Boolean = true,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "Quality",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(58.dp),
             )
-            TripVideoQuality.entries.forEach { quality ->
-                FilterChip(
-                    selected = settings.quality == quality,
-                    onClick = { onSelectQuality(quality) },
-                    enabled = quality in capabilities.qualities,
-                    label = { Text(quality.shortLabel) },
-                )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TripVideoQuality.entries.forEach { quality ->
+                    FilterChip(
+                        selected = settings.quality == quality,
+                        onClick = { onSelectQuality(quality) },
+                        enabled = enabled && quality in capabilities.qualities,
+                        label = { Text(quality.shortLabel) },
+                    )
+                }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "Rate",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(58.dp),
             )
-            TripFrameRate.entries.forEach { rate ->
-                FilterChip(
-                    selected = settings.frameRate == rate,
-                    onClick = { onSelectFrameRate(rate) },
-                    enabled = rate in capabilities.frameRates,
-                    label = { Text(rate.label) },
-                )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TripFrameRate.entries.forEach { rate ->
+                    FilterChip(
+                        selected = settings.frameRate == rate,
+                        onClick = { onSelectFrameRate(rate) },
+                        enabled = enabled && rate in capabilities.frameRates,
+                        label = { Text(rate.label) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MicrophoneRow(on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun MicrophoneRow(on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Microphone", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         AppSwitch(checked = on, onCheckedChange = onChange.takeIf { enabled })
@@ -421,6 +577,9 @@ private fun CaptureActionRow(
         if (phase == Phase.RECORDING) {
             OutlinedButton(
                 onClick = onScreenOff,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_SURFACE_ALPHA),
+                ),
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Filled.Bedtime, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -545,7 +704,10 @@ private fun CameraPreview(controller: TripCaptureController, view: PreviewView) 
 @Composable
 private fun CameraPermissionPrompt(onAsk: () -> Unit, showSettings: Boolean) {
     val ctx = LocalContext.current
-    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.padding(horizontal = 24.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             "Trip record needs the camera to film the ride. The clip stays on this phone.",
             style = MaterialTheme.typography.bodyMedium,
