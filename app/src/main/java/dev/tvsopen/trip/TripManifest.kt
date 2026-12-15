@@ -202,18 +202,21 @@ class TripStore(private val root: File) {
 
     /** Replace `trip.json` atomically: a crash leaves the old or the new file, never half. */
     @Throws(IOException::class)
-    fun save(files: TripFiles, manifest: TripManifest) {
-        val tmp = File(files.dir, "trip.json.tmp")
-        tmp.writeText(TripManifestCodec.encode(manifest))
-        if (!tmp.renameTo(files.manifest)) {
-            tmp.delete()
-            throw IOException("cannot replace ${files.manifest}")
-        }
-    }
+    fun save(files: TripFiles, manifest: TripManifest) =
+        writeAtomic(files.manifest, TripManifestCodec.encode(manifest))
 
     fun load(files: TripFiles): TripManifest? =
         files.manifest.takeIf(File::isFile)?.let { runCatching { it.readText() }.getOrNull() }
             ?.let(TripManifestCodec::decode)
+
+    /** Replace `hud.json` atomically. */
+    @Throws(IOException::class)
+    fun saveHud(files: TripFiles, layout: HudLayout) =
+        writeAtomic(files.hud, HudLayoutCodec.encode(layout))
+
+    fun loadHud(files: TripFiles): HudLayout? =
+        files.hud.takeIf(File::isFile)?.let { runCatching { it.readText() }.getOrNull() }
+            ?.let(HudLayoutCodec::decode)
 
     /** Every trip with a readable manifest, newest first. */
     fun list(): List<TripEntry> =
@@ -243,8 +246,6 @@ class TripStore(private val root: File) {
             entry.copy(manifest = m)
         }
 
-    private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter(File::isFile).sumOf(File::length)
-
     companion object {
         /** Working space reserved before starting a capture (64 MiB). */
         const val MIN_CAPTURE_FREE_BYTES = 64L * 1024L * 1024L
@@ -260,5 +261,17 @@ class TripStore(private val root: File) {
             val suffix = random.nextInt(SUFFIX_BOUND).toString(SUFFIX_RADIX).padStart(SUFFIX_LENGTH, '0')
             return "trip-${format.format(Date(wallMs))}-$suffix"
         }
+    }
+}
+
+private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter(File::isFile).sumOf(File::length)
+
+@Throws(IOException::class)
+private fun writeAtomic(target: File, content: String) {
+    val tmp = File(target.parentFile, "${target.name}.tmp")
+    tmp.writeText(content)
+    if (!tmp.renameTo(target)) {
+        tmp.delete()
+        throw IOException("cannot replace $target")
     }
 }
