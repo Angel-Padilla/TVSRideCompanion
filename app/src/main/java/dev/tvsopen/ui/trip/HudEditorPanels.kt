@@ -79,24 +79,40 @@ internal fun SelectedElementPanel(
     widget: HudWidget,
     signal: SignalDef?,
     callbacks: WidgetEditCallbacks,
+    embedded: Boolean = false,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = LocalTilePalette.current.neutral,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ElementHeaderRow(signal, widget, callbacks)
-            PresentationRow(widget, signal, callbacks.onUpdate)
-            PresentationDetailsSection(widget, signal, callbacks.onUpdate)
-            if (widget.presentation != Presentation.EPHEMERAL) {
-                MissingValueRow(widget, callbacks.onUpdate)
+    if (embedded) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectedElementFields(widget, signal, callbacks)
+        }
+    } else {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = LocalTilePalette.current.neutral,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectedElementFields(widget, signal, callbacks)
             }
-            PlacementInputsRow(widget, callbacks.onUpdate)
-            RotationAndOpacitySection(widget, callbacks.onUpdate)
         }
     }
+}
+
+@Composable
+private fun SelectedElementFields(
+    widget: HudWidget,
+    signal: SignalDef?,
+    callbacks: WidgetEditCallbacks,
+) {
+    ElementHeaderRow(signal, widget, callbacks)
+    PresentationRow(widget, signal, callbacks.onUpdate)
+    PresentationDetailsSection(widget, signal, callbacks.onUpdate)
+    if (widget.presentation != Presentation.EPHEMERAL) {
+        MissingValueRow(widget, callbacks.onUpdate)
+    }
+    PlacementInputsRow(widget, callbacks.onUpdate)
+    RotationAndOpacitySection(widget, callbacks.onUpdate)
 }
 
 @Composable
