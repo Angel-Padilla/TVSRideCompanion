@@ -92,14 +92,33 @@ class HudLayoutTest {
             .withSyncDelay(-185L)
         val firstId = layout.orderedWidgets().first().id
         val edited = layout.updateWidget(firstId) {
-            it.copy(rotationDegrees = 15f, opacity = 0.65f, whenMissing = MissingValueBehavior.HIDE)
+            it.copy(
+                rotationDegrees = 15f,
+                opacity = 0.65f,
+                backgroundOpacity = 0.2f,
+                gaugeStyle = GaugeStyle.DIAL,
+                barStyle = BarStyle.SEGMENTED,
+                onColorArgb = HudBooleanIcons.COLOR_ON_AMBER,
+                offColorArgb = HudBooleanIcons.COLOR_OFF_CHARCOAL,
+                whenMissing = MissingValueBehavior.HIDE,
+            )
         }
 
         store.saveHud(trip, edited)
         val loaded = requireNotNull(store.loadHud(trip))
         assertEquals(edited, loaded)
         assertEquals(-185L, loaded.hudDelayMs)
+        assertEquals(0.2f, loaded.widget(firstId)!!.backgroundOpacity, 1e-6f)
+        assertEquals(GaugeStyle.DIAL, loaded.widget(firstId)!!.gaugeStyle)
+        assertEquals(BarStyle.SEGMENTED, loaded.widget(firstId)!!.barStyle)
+        assertEquals(HudBooleanIcons.COLOR_ON_AMBER, loaded.widget(firstId)!!.onColorArgb)
+        assertEquals(HudBooleanIcons.COLOR_OFF_CHARCOAL, loaded.widget(firstId)!!.offColorArgb)
         assertEquals(MissingValueBehavior.HIDE, loaded.widget(firstId)!!.whenMissing)
+
+        // Legacy saved layouts with "INDICATOR" upgrade cleanly to Presentation.ICON.
+        val legacyJson = HudLayoutCodec.encode(edited).replace("\"VALUE\"", "\"INDICATOR\"")
+        val upgraded = requireNotNull(HudLayoutCodec.decode(legacyJson))
+        assertEquals(Presentation.ICON, upgraded.widget(firstId)!!.presentation)
     }
 
     @Test

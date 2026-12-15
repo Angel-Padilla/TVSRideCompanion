@@ -1,7 +1,9 @@
 package dev.tvsopen.ui.trip
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -52,9 +57,13 @@ import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
 import dev.tvsopen.protocol.SignalStatus
+import dev.tvsopen.trip.BarStyle
 import dev.tvsopen.trip.ExportJobSnapshot
 import dev.tvsopen.trip.ExportMode
 import dev.tvsopen.trip.ExportStatus
+import dev.tvsopen.trip.GaugeStyle
+import dev.tvsopen.trip.HudBooleanIcons
+import dev.tvsopen.trip.HudColorSwatch
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.MissingValueBehavior
@@ -80,7 +89,10 @@ internal fun SelectedElementPanel(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ElementHeaderRow(signal, widget, callbacks)
             PresentationRow(widget, signal, callbacks.onUpdate)
-            MissingValueRow(widget, callbacks.onUpdate)
+            PresentationDetailsSection(widget, signal, callbacks.onUpdate)
+            if (widget.presentation != Presentation.EPHEMERAL) {
+                MissingValueRow(widget, callbacks.onUpdate)
+            }
             PlacementInputsRow(widget, callbacks.onUpdate)
             RotationAndOpacitySection(widget, callbacks.onUpdate)
         }
@@ -194,6 +206,137 @@ private fun PlacementInputsRow(
 }
 
 @Composable
+private fun PresentationDetailsSection(
+    widget: HudWidget,
+    signal: SignalDef?,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    when (widget.presentation) {
+        Presentation.GAUGE -> GaugeStyleRow(widget.gaugeStyle) { next ->
+            onUpdate { it.copy(gaugeStyle = next) }
+        }
+        Presentation.BAR -> BarStyleRow(widget.barStyle) { next ->
+            onUpdate { it.copy(barStyle = next) }
+        }
+        Presentation.ICON -> BooleanColorSection(widget, signal, includeOffColor = true, onUpdate = onUpdate)
+        Presentation.EPHEMERAL -> BooleanColorSection(widget, signal, includeOffColor = false, onUpdate = onUpdate)
+        Presentation.VALUE -> Unit
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GaugeStyleRow(selected: GaugeStyle, onSelect: (GaugeStyle) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Gauge UI:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (style in GaugeStyle.entries) {
+            FilterChip(
+                selected = selected == style,
+                onClick = { onSelect(style) },
+                label = { Text(style.label) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BarStyleRow(selected: BarStyle, onSelect: (BarStyle) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Bar UI:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (style in BarStyle.entries) {
+            FilterChip(
+                selected = selected == style,
+                onClick = { onSelect(style) },
+                label = { Text(style.label) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BooleanColorSection(
+    widget: HudWidget,
+    signal: SignalDef?,
+    includeOffColor: Boolean,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    val label = signal?.label.orEmpty()
+    val icon = HudBooleanIcons.iconFor(widget.signalId, label)
+    val autoOn = HudBooleanIcons.defaultOnColorFor(widget.signalId, label)
+    val autoOff = HudBooleanIcons.defaultOffColorFor(widget.signalId)
+    val subtitle = if (includeOffColor) {
+        "SVG icon: ${icon.label}"
+    } else {
+        "SVG icon: ${icon.label} · Appears fast when ON, fades out when OFF"
+    }
+    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ColorSwatchRow(
+        title = "ON color:",
+        autoArgb = autoOn,
+        selectedArgb = widget.onColorArgb,
+        swatches = HudBooleanIcons.onColorPalette,
+        onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
+    )
+    if (includeOffColor) {
+        ColorSwatchRow(
+            title = "OFF color:",
+            autoArgb = autoOff,
+            selectedArgb = widget.offColorArgb,
+            swatches = HudBooleanIcons.offColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(offColorArgb = chosen) } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorSwatchRow(
+    title: String,
+    autoArgb: Int,
+    selectedArgb: Int?,
+    swatches: List<HudColorSwatch>,
+    onSelect: (Int?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = selectedArgb == null,
+                onClick = { onSelect(null) },
+                leadingIcon = { SwatchDot(autoArgb) },
+                label = { Text("Auto") },
+            )
+            for (swatch in swatches) {
+                FilterChip(
+                    selected = selectedArgb == swatch.argb,
+                    onClick = { onSelect(swatch.argb) },
+                    leadingIcon = { SwatchDot(swatch.argb) },
+                    label = { Text(swatch.label) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwatchDot(argb: Int) {
+    Box(
+        Modifier
+            .size(10.dp)
+            .background(Color(argb), CircleShape),
+    )
+}
+
+@Composable
 private fun RotationAndOpacitySection(
     widget: HudWidget,
     onUpdate: ((HudWidget) -> HudWidget) -> Unit,
@@ -210,6 +353,12 @@ private fun RotationAndOpacitySection(
             onFraction = { v -> onUpdate { it.copy(opacity = v) } },
             modifier = Modifier.weight(1f),
         )
+        PercentField(
+            label = "Bg %",
+            fraction = widget.backgroundOpacity,
+            onFraction = { v -> onUpdate { it.copy(backgroundOpacity = v) } },
+            modifier = Modifier.weight(1f),
+        )
     }
     Text("Rotation (${widget.rotationDegrees.roundToInt()}°)", style = MaterialTheme.typography.bodySmall)
     Slider(
@@ -217,10 +366,33 @@ private fun RotationAndOpacitySection(
         onValueChange = { deg -> onUpdate { it.copy(rotationDegrees = deg) } },
         valueRange = -HALF_CIRCLE_DEG..HALF_CIRCLE_DEG,
     )
-    Text("Opacity (${(widget.opacity * PERCENT_SCALE).roundToInt()}%)", style = MaterialTheme.typography.bodySmall)
+    Text(
+        text = "Element opacity (${(widget.opacity * PERCENT_SCALE).roundToInt()}%)",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Slider(
         value = widget.opacity,
         onValueChange = { alpha -> onUpdate { it.copy(opacity = alpha) } },
+        valueRange = 0f..1f,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Background (${(widget.backgroundOpacity * PERCENT_SCALE).roundToInt()}%)",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = {
+                val target = if (widget.backgroundOpacity > 0f) 0f else 1f
+                onUpdate { it.copy(backgroundOpacity = target) }
+            },
+        ) {
+            Text(if (widget.backgroundOpacity > 0f) "Vanish background" else "Restore background")
+        }
+    }
+    Slider(
+        value = widget.backgroundOpacity,
+        onValueChange = { bg -> onUpdate { it.copy(backgroundOpacity = bg) } },
         valueRange = 0f..1f,
     )
 }
@@ -279,7 +451,9 @@ private fun DegreeField(
 private fun presentationLabel(p: Presentation): String = when (p) {
     Presentation.VALUE -> "Value"
     Presentation.GAUGE -> "Gauge"
-    Presentation.INDICATOR -> "Indicator"
+    Presentation.BAR -> "Bar"
+    Presentation.ICON -> "Icon"
+    Presentation.EPHEMERAL -> "Ephemeral"
 }
 
 @Composable

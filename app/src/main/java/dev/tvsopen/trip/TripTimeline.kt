@@ -48,6 +48,70 @@ class TripTimeline private constructor(
     /** [rawAt] in displayed units. */
     fun valueAt(signal: SignalDef, tUs: Long): Double? = rawAt(signal, tUs)?.let(signal::value)
 
+    /**
+     * Normalized `0..1` opacity for [dev.tvsopen.protocol.Presentation.EPHEMERAL] boolean icons at [tUs].
+     *
+     * Ramps smoothly over [EPHEMERAL_FADE_US] when a flag turns ON or OFF (including freshness expiry or
+     * BLE disconnect breaks), so both live Review playback and exported MP4 frames animate identically.
+     */
+    fun ephemeralAlphaAt(signal: SignalDef, tUs: Long): Float {
+        val s = series[signal.id] ?: return 0f
+        val windowStart = tUs - EPHEMERAL_FADE_US
+        val events = collectEphemeralEvents(signal, s, windowStart, tUs)
+        var prevT = windowStart
+        var active = isFlagActiveAt(signal, s, windowStart)
+        var level = if (active) 1f else 0f
+        for (eventT in events) {
+            val delta = (eventT - prevT).toFloat() / EPHEMERAL_FADE_US.toFloat()
+            level = if (active) (level + delta).coerceAtMost(1f) else (level - delta).coerceAtLeast(0f)
+            active = isFlagActiveAt(signal, s, eventT)
+            prevT = eventT
+        }
+        level = seedExactEdge(active, level)
+        return level * level * (SMOOTH_THREE - SMOOTH_TWO * level)
+    }
+
+    private fun seedExactEdge(active: Boolean, level: Float): Float = when {
+        active && level <= 0f -> EPHEMERAL_EDGE_SEED
+        !active && level >= 1f -> 1f - EPHEMERAL_EDGE_SEED
+        else -> level
+    }
+
+    private fun isFlagActiveAt(signal: SignalDef, s: Series, tUs: Long): Boolean {
+        val idx = s.lastAtOrBefore(tUs)
+        return idx >= 0 && usable(signal, s, idx, tUs) && s.raws[idx] != 0L
+    }
+
+    private fun collectEphemeralEvents(
+        signal: SignalDef,
+        s: Series,
+        windowStart: Long,
+        tUs: Long,
+    ): List<Long> {
+        val freshnessUs = signal.freshnessMillis * MICROS_PER_MILLI
+        val points = ArrayList<Long>(INITIAL_EVENT_CAP)
+        val startIdx = s.lastAtOrBefore(windowStart).coerceAtLeast(0)
+        val endIdx = s.lastAtOrBefore(tUs)
+        for (idx in startIdx..endIdx) {
+            val sampleT = s.times[idx]
+            if (sampleT in (windowStart + 1)..tUs) points += sampleT
+            val expiryT = sampleT + freshnessUs + 1L
+            if (expiryT in (windowStart + 1)..tUs) points += expiryT
+        }
+        breaks.collectTimesIn(windowStart + 1L, tUs, points)
+        points += tUs
+        points.sort()
+        return deduplicateSorted(points)
+    }
+
+    private fun deduplicateSorted(sorted: List<Long>): List<Long> {
+        val out = ArrayList<Long>(sorted.size)
+        for (v in sorted) {
+            if (out.isEmpty() || out.last() != v) out += v
+        }
+        return out
+    }
+
     private fun usable(signal: SignalDef, s: Series, i: Int, tUs: Long): Boolean =
         tUs - s.times[i] <= signal.freshnessMillis * MICROS_PER_MILLI &&
             !breaks.between(s.seqs[i], tUs)
@@ -80,6 +144,12 @@ class TripTimeline private constructor(
             }
             return lo < seqs.size && times[lo] <= tUs
         }
+
+        fun collectTimesIn(minInclusive: Long, maxInclusive: Long, out: MutableList<Long>) {
+            for (t in times) {
+                if (t in minInclusive..maxInclusive) out += t
+            }
+        }
     }
 
     private class Sample(val tUs: Long, val raw: Long, val seq: Int)
@@ -87,6 +157,12 @@ class TripTimeline private constructor(
     private class Counts(val endUs: Long, val rejected: Int, val dropped: Int)
 
     companion object {
+        /** Fast 200 ms fade duration for [dev.tvsopen.protocol.Presentation.EPHEMERAL] icons. */
+        const val EPHEMERAL_FADE_US = 200_000L
+        private const val EPHEMERAL_EDGE_SEED = 0.12f
+        private const val SMOOTH_TWO = 2f
+        private const val SMOOTH_THREE = 3f
+        private const val INITIAL_EVENT_CAP = 8
         private const val MICROS_PER_MILLI = 1_000L
 
         fun build(journal: Journal, catalog: SignalCatalog): TripTimeline {

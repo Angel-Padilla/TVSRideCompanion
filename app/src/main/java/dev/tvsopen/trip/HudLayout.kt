@@ -42,10 +42,15 @@ data class HudWidget(
     val height: Float,
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
+    val backgroundOpacity: Float = 1f,
+    val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
+    val barStyle: BarStyle = BarStyle.CONTINUOUS,
+    val onColorArgb: Int? = null,
+    val offColorArgb: Int? = null,
     val layerOrder: Int = 0,
     val whenMissing: MissingValueBehavior = MissingValueBehavior.DASH,
 ) {
-    /** Clamp dimensions, position inside the `[0, 1]` video rectangle, rotation, and opacity. */
+    /** Clamp dimensions, position inside the `[0, 1]` video rectangle, rotation, and opacities. */
     fun sanitized(): HudWidget {
         val w = width.takeIf(Float::isFinite)?.coerceIn(MIN_SIZE, 1f) ?: DEFAULT_LANDSCAPE_WIDTH
         val h = height.takeIf(Float::isFinite)?.coerceIn(MIN_SIZE, 1f) ?: DEFAULT_LANDSCAPE_HEIGHT
@@ -55,7 +60,16 @@ data class HudWidget(
         val cy = centerY.takeIf(Float::isFinite)?.coerceIn(halfH, 1f - halfH) ?: HALF
         val rot = rotationDegrees.takeIf(Float::isFinite)?.coerceIn(-MAX_ROTATION_DEG, MAX_ROTATION_DEG) ?: 0f
         val alpha = opacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
-        return copy(centerX = cx, centerY = cy, width = w, height = h, rotationDegrees = rot, opacity = alpha)
+        val bgAlpha = backgroundOpacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
+        return copy(
+            centerX = cx,
+            centerY = cy,
+            width = w,
+            height = h,
+            rotationDegrees = rot,
+            opacity = alpha,
+            backgroundOpacity = bgAlpha,
+        )
     }
 
     companion object {
@@ -95,12 +109,7 @@ data class HudLayout(
         id: String = newWidgetId(),
     ): HudLayout {
         val chosen = if (presentation in signal.presentations) presentation else defaultPresentation(signal)
-        val baseW = if (isPortrait) HudWidget.DEFAULT_PORTRAIT_WIDTH else HudWidget.DEFAULT_LANDSCAPE_WIDTH
-        val baseH = if (isPortrait) {
-            if (chosen == Presentation.GAUGE) GAUGE_PORTRAIT_HEIGHT else HudWidget.DEFAULT_PORTRAIT_HEIGHT
-        } else {
-            if (chosen == Presentation.GAUGE) GAUGE_LANDSCAPE_HEIGHT else HudWidget.DEFAULT_LANDSCAPE_HEIGHT
-        }
+        val (baseW, baseH) = defaultSizeFor(chosen, isPortrait)
         val step = (widgets.size % CASCADE_STEPS) * CASCADE_STEP
         val nextLayer = (widgets.maxOfOrNull { it.layerOrder } ?: -1) + 1
         val created = HudWidget(
@@ -189,14 +198,37 @@ data class HudLayout(
         private const val CASCADE_STEPS = 5
         private const val GAUGE_LANDSCAPE_HEIGHT = 0.28f
         private const val GAUGE_PORTRAIT_HEIGHT = 0.18f
+        private const val ICON_LANDSCAPE_WIDTH = 0.13f
+        private const val ICON_LANDSCAPE_HEIGHT = 0.18f
+        private const val ICON_PORTRAIT_WIDTH = 0.22f
+        private const val ICON_PORTRAIT_HEIGHT = 0.11f
         private const val ID_RADIX = 36
         private const val ID_LENGTH = 6
         private const val WIDGET_ID_BOUND = 2_176_782_336L
 
         fun defaultPresentation(signal: SignalDef): Presentation = when (signal.kind) {
-            SignalKind.FLAG -> Presentation.INDICATOR
+            SignalKind.FLAG -> Presentation.ICON
             else -> Presentation.VALUE
         }
+
+        private fun defaultSizeFor(presentation: Presentation, isPortrait: Boolean): Pair<Float, Float> =
+            when (presentation) {
+                Presentation.GAUGE -> if (isPortrait) {
+                    HudWidget.DEFAULT_PORTRAIT_WIDTH to GAUGE_PORTRAIT_HEIGHT
+                } else {
+                    HudWidget.DEFAULT_LANDSCAPE_WIDTH to GAUGE_LANDSCAPE_HEIGHT
+                }
+                Presentation.ICON, Presentation.EPHEMERAL -> if (isPortrait) {
+                    ICON_PORTRAIT_WIDTH to ICON_PORTRAIT_HEIGHT
+                } else {
+                    ICON_LANDSCAPE_WIDTH to ICON_LANDSCAPE_HEIGHT
+                }
+                else -> if (isPortrait) {
+                    HudWidget.DEFAULT_PORTRAIT_WIDTH to HudWidget.DEFAULT_PORTRAIT_HEIGHT
+                } else {
+                    HudWidget.DEFAULT_LANDSCAPE_WIDTH to HudWidget.DEFAULT_LANDSCAPE_HEIGHT
+                }
+            }
 
         fun newWidgetId(random: Random = Random.Default): String =
             "w-" + random.nextLong(WIDGET_ID_BOUND).toString(ID_RADIX).padStart(ID_LENGTH, '0')
@@ -403,6 +435,11 @@ internal object HudLayoutCodec {
                     .put("height", w.height.toDouble())
                     .put("rotationDegrees", w.rotationDegrees.toDouble())
                     .put("opacity", w.opacity.toDouble())
+                    .put("backgroundOpacity", w.backgroundOpacity.toDouble())
+                    .put("gaugeStyle", w.gaugeStyle.id)
+                    .put("barStyle", w.barStyle.id)
+                    .putOpt("onColorArgb", w.onColorArgb)
+                    .putOpt("offColorArgb", w.offColorArgb)
                     .put("layerOrder", w.layerOrder)
                     .put("whenMissing", w.whenMissing.name),
             )
@@ -414,17 +451,30 @@ internal object HudLayoutCodec {
         HudWidget(
             id = o.getString("id"),
             signalId = o.getString("signalId"),
-            presentation = Presentation.valueOf(o.getString("presentation")),
+            presentation = decodePresentation(o.getString("presentation")),
             centerX = o.getDouble("centerX").toFloat(),
             centerY = o.getDouble("centerY").toFloat(),
             width = o.getDouble("width").toFloat(),
             height = o.getDouble("height").toFloat(),
             rotationDegrees = o.optDouble("rotationDegrees", 0.0).toFloat(),
             opacity = o.optDouble("opacity", 1.0).toFloat(),
+            backgroundOpacity = o.optDouble("backgroundOpacity", 1.0).toFloat(),
+            gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
+            barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
+            onColorArgb = optNullableInt(o, "onColorArgb"),
+            offColorArgb = optNullableInt(o, "offColorArgb"),
             layerOrder = o.optInt("layerOrder", i),
             whenMissing = MissingValueBehavior.valueOf(o.optString("whenMissing", MissingValueBehavior.DASH.name)),
         ).sanitized()
     }
+
+    private fun decodePresentation(raw: String): Presentation =
+        if (raw == LEGACY_INDICATOR) Presentation.ICON else Presentation.valueOf(raw)
+
+    private fun optNullableInt(o: JSONObject, key: String): Int? =
+        if (o.has(key) && !o.isNull(key)) o.getInt(key) else null
+
+    private const val LEGACY_INDICATOR = "INDICATOR"
 }
 
 /**

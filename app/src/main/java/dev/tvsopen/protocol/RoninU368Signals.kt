@@ -71,9 +71,9 @@ internal object RoninU368Signals {
         signal(SPEED, "speed", "Speed", Unsigned(2)) { it.copy(unit = KMH, gauge = 0.0..160.0) },
         signal(SPEED, "odometer", "Odometer", Signed(3, 3)) { it.copy(unit = KM, scale = 0.1) },
         raw(SPEED, "fuel_raw", "Fuel (raw)", Unsigned(6)),
-        signal(SPEED, "average_speed", "Average speed", Unsigned(7)) { it.copy(unit = KMH) },
+        signal(SPEED, "average_speed", "Average speed", Unsigned(7)) { it.copy(unit = KMH, gauge = 0.0..160.0) },
         raw(SPEED, "mileage", "Mileage (raw)", Unsigned(8)),
-        signal(SPEED, "top_speed", "Top speed", Unsigned(9)) { it.copy(unit = KMH) },
+        signal(SPEED, "top_speed", "Top speed", Unsigned(9)) { it.copy(unit = KMH, gauge = 0.0..160.0) },
         signal(SPEED, "throttle", "Throttle", Unsigned(10)) {
             it.copy(unit = "%", scale = 0.5, truncate = true, gauge = 0.0..100.0)
         },
@@ -103,7 +103,7 @@ internal object RoninU368Signals {
         code(STATUS, "service_reminder", "Service reminder", Unsigned(4)),
         // The vendor parses the low nibble as a decimal digit and shows 0 for
         // A..F; the raw nibble is kept so an unknown code is not shown as 0.
-        signal(STATUS, "gear", "Gear", Nibble(5, high = false)),
+        signal(STATUS, "gear", "Gear", Nibble(5, high = false)) { it.copy(gauge = 0.0..5.0) },
         code(STATUS, "shift_indication", "Shift indication", Nibble(5, high = true)),
         code(STATUS, "vehicle_state_2", "Vehicle state 2 (raw)", Unsigned(6)),
         flag(STATUS, "kill_switch", "Kill switch", 6, 0),
@@ -152,8 +152,10 @@ internal object RoninU368Signals {
     )
 
     private val rideFrame = listOf(
-        signal(RIDE, "lean_angle", "Lean angle", Unsigned(2)) { it.copy(unit = "°", status = EXPERIMENTAL) },
-        signal(RIDE, "cruising_range", "Cruising range", Signed(3, 2)) { it.copy(unit = KM) },
+        signal(RIDE, "lean_angle", "Lean angle", Unsigned(2)) {
+            it.copy(unit = "°", status = EXPERIMENTAL, gauge = 0.0..60.0)
+        },
+        signal(RIDE, "cruising_range", "Cruising range", Signed(3, 2)) { it.copy(unit = KM, gauge = 0.0..400.0) },
         raw(RIDE, "wheelie_angle", "Wheelie angle offset (raw)", Unsigned(5)),
         raw(RIDE, "acceleration", "Acceleration (raw)", Signed(6)),
         raw(RIDE, "torque", "Torque (raw)", Unsigned(7)),
@@ -173,7 +175,9 @@ internal object RoninU368Signals {
 
     private val engineFrame = listOf(
         raw(ENGINE, "manifold_pressure", "Manifold pressure (raw)", Unsigned(5)),
-        signal(ENGINE, "intake_temp", "Intake temperature", Unsigned(7)) { it.copy(unit = CELSIUS, bias = -40) },
+        signal(ENGINE, "intake_temp", "Intake temperature", Unsigned(7)) {
+            it.copy(unit = CELSIUS, bias = -40, gauge = -10.0..80.0)
+        },
         signal(ENGINE, "engine_temp", "Engine temperature", Unsigned(8)) {
             it.copy(unit = CELSIUS, bias = -40, gauge = -10.0..130.0)
         },
@@ -193,7 +197,9 @@ internal object RoninU368Signals {
         raw(TRIPS, "trip_a_mileage", "Trip A mileage (raw)", Unsigned(7)),
         signal(TRIPS, "trip_b_distance", "Trip B distance", Signed(8, 2)) { it.copy(unit = KM, scale = 0.1) },
         raw(TRIPS, "trip_b_mileage", "Trip B mileage (raw)", Unsigned(10)),
-        signal(TRIPS, "distance_to_empty", "Distance to empty", Signed(11, 2)) { it.copy(unit = KM) },
+        signal(TRIPS, "distance_to_empty", "Distance to empty", Signed(11, 2)) {
+            it.copy(unit = KM, gauge = 0.0..400.0)
+        },
         signal(TRIPS, "trip_a_average_speed", "Trip A average speed", Unsigned(13)) { it.copy(unit = KMH) },
         signal(TRIPS, "trip_b_average_speed", "Trip B average speed", Unsigned(14)) { it.copy(unit = KMH) },
     )

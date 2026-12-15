@@ -67,21 +67,119 @@ class HudCanvasRendererTest {
     }
 
     @Test
-    fun `value gauge and indicator widgets render within their placed region`() {
+    fun `value gauge bar and icon widgets render within their placed region`() {
         val layout = HudLayout(
             widgets = listOf(
                 HudWidget("v", "u368.10.speed", Presentation.VALUE, 0.20f, 0.25f, 0.30f, 0.30f, layerOrder = 0),
                 HudWidget("g", "u368.10.rpm", Presentation.GAUGE, 0.20f, 0.72f, 0.30f, 0.40f, layerOrder = 1),
-                HudWidget("i", "u368.11.neutral", Presentation.INDICATOR, 0.78f, 0.25f, 0.30f, 0.24f, layerOrder = 2),
+                HudWidget("i", "u368.11.neutral", Presentation.ICON, 0.78f, 0.25f, 0.30f, 0.24f, layerOrder = 2),
+                HudWidget("b", "u368.10.throttle", Presentation.BAR, 0.78f, 0.52f, 0.30f, 0.18f, layerOrder = 3),
             ),
         )
         val bmp = renderBitmap(layout, sampleTimeline(speedKmh = 68), timeUs = 1_500_000L)
 
-        // All three widget quadrants have painted pixels; unoccupied bottom-right quadrant stays transparent.
+        // All four placed regions have painted pixels; unoccupied bottom-right corner stays transparent.
         assertTrue(nonTransparentCount(bmp, 20, 20, 230, 140) > 1_000)
         assertTrue(nonTransparentCount(bmp, 20, 190, 230, 340) > 1_000)
-        assertTrue(nonTransparentCount(bmp, 400, 20, 610, 140) > 1_000)
-        assertEquals(0, nonTransparentCount(bmp, 420, 220, 635, 355))
+        assertTrue(nonTransparentCount(bmp, 400, 20, 610, 130) > 500)
+        assertTrue(nonTransparentCount(bmp, 400, 155, 610, 220) > 500)
+        assertEquals(0, nonTransparentCount(bmp, 420, 260, 635, 355))
+    }
+
+    @Test
+    fun `zero background opacity vanishes card background while keeping foreground text and icon intact`() {
+        val withBg = HudLayout(
+            widgets = listOf(
+                HudWidget(
+                    id = "w",
+                    signalId = "u368.10.speed",
+                    presentation = Presentation.VALUE,
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.4f,
+                    height = 0.4f,
+                    opacity = 1f,
+                    backgroundOpacity = 1f,
+                ),
+            ),
+        )
+        val noBg = withBg.updateWidget("w") { it.copy(backgroundOpacity = 0f) }
+        val timeline = sampleTimeline(speedKmh = 88)
+
+        val bgBmp = renderBitmap(withBg, timeline, timeUs = 1_500_000L)
+        val noBgBmp = renderBitmap(noBg, timeline, timeUs = 1_500_000L)
+
+        // Inner card corner pixel (208, 124) has dark card fill when backgroundOpacity=1, transparent when 0.
+        assertTrue(Color.alpha(bgBmp.getPixel(208, 124)) > 150)
+        assertEquals(0, Color.alpha(noBgBmp.getPixel(208, 124)))
+        // Foreground text/value pixels still render crisply at full 255 alpha!
+        var fullOpaqueForeground = 0
+        for (y in 110 until 250) {
+            for (x in 190 until 450) {
+                if (Color.alpha(noBgBmp.getPixel(x, y)) == 255) fullOpaqueForeground++
+            }
+        }
+        assertTrue("foreground text stays 100% opaque ($fullOpaqueForeground px)", fullOpaqueForeground > 200)
+    }
+
+    @Test
+    fun `boolean icon switches between off and on colors and ephemeral fades in and out in on color`() {
+        val header = JournalHeader("ronin_u368", catalog.id, catalog.revision, monoStartNs = 0L, wallStartMs = 0L)
+        fun turnFrame(on: Boolean) = U368Fixture.status.copyOf().also {
+            val mask = 1 shl 1 // left_turn
+            it[13] = if (on) ((it[13].toInt() or mask).toByte()) else ((it[13].toInt() and mask.inv()).toByte())
+            Checksum.apply(it)
+        }
+        val journal = Journal(
+            header = header,
+            records = listOf(
+                LinkRecord(0, true),
+                FrameRecord(500_000, turnFrame(false)),
+                FrameRecord(1_000_000, turnFrame(true)),
+                FrameRecord(2_000_000, turnFrame(false)),
+                EndRecord(3_000_000),
+            ),
+            complete = true,
+            skippedLines = 0,
+        )
+        val timeline = TripTimeline.build(journal, catalog)
+
+        val customOn = HudBooleanIcons.COLOR_ON_CYAN
+        val customOff = HudBooleanIcons.COLOR_ON_RED
+        val iconLayout = HudLayout(
+            widgets = listOf(
+                HudWidget(
+                    id = "turn-icon",
+                    signalId = "u368.11.left_turn",
+                    presentation = Presentation.ICON,
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.3f,
+                    height = 0.3f,
+                    backgroundOpacity = 0f,
+                    onColorArgb = customOn,
+                    offColorArgb = customOff,
+                ),
+            ),
+        )
+        val offPixel = renderBitmap(iconLayout, timeline, timeUs = 700_000L).getPixel(320, 180)
+        val onPixel = renderBitmap(iconLayout, timeline, timeUs = 1_500_000L).getPixel(320, 180)
+        assertTrue("OFF state uses custom red (R > B)", Color.red(offPixel) > Color.blue(offPixel))
+        assertTrue("ON state uses custom cyan (B > R)", Color.blue(onPixel) > Color.red(onPixel))
+
+        val ephLayout = iconLayout.updateWidget("turn-icon") {
+            it.copy(presentation = Presentation.EPHEMERAL, onColorArgb = null, offColorArgb = null)
+        }
+        // Steady OFF -> completely invisible (0 painted pixels)
+        assertEquals(0, nonTransparentCount(renderBitmap(ephLayout, timeline, timeUs = 700_000L)))
+        // Mid fade-in at 1.1s -> partially transparent green pixels
+        val midAlpha = Color.alpha(renderBitmap(ephLayout, timeline, timeUs = 1_100_000L).getPixel(320, 180))
+        val fullPixel = renderBitmap(ephLayout, timeline, timeUs = 1_500_000L).getPixel(320, 180)
+        assertTrue("midAlpha=$midAlpha in 30..225", midAlpha in 30..225)
+        assertEquals(255, Color.alpha(fullPixel))
+        assertTrue("Auto ON color for left_turn is green", Color.green(fullPixel) > Color.red(fullPixel))
+        // After fade-out completes at 2.25s -> completely invisible again
+        assertEquals(0, nonTransparentCount(renderBitmap(ephLayout, timeline, timeUs = 2_250_000L)))
     }
 
     @Test

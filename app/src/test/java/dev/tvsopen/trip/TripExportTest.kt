@@ -3,6 +3,7 @@ package dev.tvsopen.trip
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import dev.tvsopen.protocol.Checksum
+import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.ui.screenshot.SCREENSHOT_SDK
 import java.io.ByteArrayOutputStream
@@ -211,5 +212,58 @@ class TripExportTest {
             originalHash,
             sha256(files.video),
         )
+    }
+
+    @Test
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun `hud bitmap overlay animates ephemeral fade frames and caches steady on and off states`() {
+        val (files, manifest) = createFixtureTrip()
+        fun turnFrame(on: Boolean) = U368Fixture.status.copyOf().also {
+            val mask = 1 shl 1 // left_turn
+            it[13] = if (on) ((it[13].toInt() or mask).toByte()) else ((it[13].toInt() and mask.inv()).toByte())
+            Checksum.apply(it)
+        }
+        val header = JournalHeader("ronin_u368", catalog.id, catalog.revision, monoStartNs = 1_000_000_000L, 0L)
+        val journal = Journal(
+            header = header,
+            records = listOf(
+                LinkRecord(0, true),
+                FrameRecord(0, turnFrame(false)),
+                FrameRecord(1_000_000, turnFrame(true)),
+                FrameRecord(2_000_000, turnFrame(false)),
+                EndRecord(4_000_000),
+            ),
+            complete = true,
+            skippedLines = 0,
+        )
+        val timeline = TripTimeline.build(journal, catalog)
+        val leftTurn = requireNotNull(catalog.signal("u368.11.left_turn"))
+        val layout = HudLayout()
+            .addWidget(leftTurn, isPortrait = false, presentation = Presentation.EPHEMERAL, id = "eph-turn")
+
+        val overlay = HudBitmapOverlay(TripExportRequest(files, manifest, catalog, journal, timeline, layout))
+        overlay.configure(Size(320, 180))
+
+        // Steady OFF at 0.2s and 0.5s: cached (1 redraw total)
+        overlay.getBitmap(200_000L)
+        overlay.getBitmap(500_000L)
+        assertEquals(1, overlay.redrawnFrames)
+
+        // Transition ON across 1.05s, 1.12s, 1.25s: redraws during fade-in!
+        overlay.getBitmap(1_050_000L)
+        overlay.getBitmap(1_120_000L)
+        overlay.getBitmap(1_250_000L)
+        assertEquals(4, overlay.redrawnFrames)
+
+        // Steady ON at 1.6s: cached (still 4 redraws)
+        overlay.getBitmap(1_600_000L)
+        assertEquals(4, overlay.redrawnFrames)
+
+        // Transition OFF across 2.08s and settled OFF at 2.30s: redraws fade-out then caches steady OFF
+        overlay.getBitmap(2_080_000L)
+        overlay.getBitmap(2_300_000L)
+        overlay.getBitmap(2_600_000L)
+        assertEquals(6, overlay.redrawnFrames)
+        overlay.release()
     }
 }
