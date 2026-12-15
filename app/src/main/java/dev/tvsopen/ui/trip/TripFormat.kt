@@ -2,6 +2,9 @@ package dev.tvsopen.ui.trip
 
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.SyncReport
+import dev.tvsopen.trip.TripCaptureController
+import dev.tvsopen.trip.TripManifest
+import dev.tvsopen.trip.TripVideoQuality
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -13,6 +16,7 @@ internal object TripFormat {
     private const val SECONDS_PER_HOUR = 3_600L
     private const val KIB = 1024.0
     private const val NONE = "—"
+    const val IDLE_HOME_SUBTITLE = "Film the ride and keep its telemetry for a HUD"
 
     /** `mm:ss`, or `h:mm:ss` from an hour. */
     fun elapsed(nanos: Long): String = clock(nanos.coerceAtLeast(0) / NANOS_PER_SECOND)
@@ -53,6 +57,33 @@ internal object TripFormat {
         CaptureState.READY -> "Ready"
         CaptureState.INTERRUPTED -> "Interrupted"
         CaptureState.FAILED -> "Failed"
+    }
+
+    /** Subtitle shown on the Home screen's Trip Record card. */
+    fun homeCardSubtitle(phase: TripCaptureController.Phase, recordedNanos: Long): String = when (phase) {
+        TripCaptureController.Phase.IDLE -> IDLE_HOME_SUBTITLE
+        TripCaptureController.Phase.STARTING -> "Starting recording…"
+        TripCaptureController.Phase.RECORDING -> "Recording in background · ${elapsed(recordedNanos)}"
+        TripCaptureController.Phase.FINALIZING -> "Saving recording…"
+    }
+
+    /** Brief dim caption shown on tap while in-app screen blackout is active. */
+    fun blackoutStatus(recordedNanos: Long, qualitySummary: String): String =
+        "${elapsed(recordedNanos)} · $qualitySummary · Recording"
+
+    /** Metadata summary line for a saved recording row. */
+    fun recordingMeta(manifest: TripManifest, sizeBytes: Long): String {
+        val dimensions = manifest.video?.let { "${it.width}×${it.height}" }
+            ?: manifest.requestedQuality?.let { TripVideoQuality.fromId(it).shortLabel }
+        val fpsLabel = manifest.requestedFps?.let { "$it fps" }
+        return listOfNotNull(
+            state(manifest.state),
+            durationUs(manifest.video?.durationUs),
+            dimensions,
+            fpsLabel,
+            size(sizeBytes),
+            "audio".takeIf { manifest.video?.hasAudio == true },
+        ).joinToString(" · ")
     }
 
     /** Sync spike numbers for the saved-trip summary. */

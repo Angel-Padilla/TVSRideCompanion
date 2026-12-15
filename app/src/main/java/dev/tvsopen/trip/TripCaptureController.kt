@@ -5,10 +5,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.util.Range
 import android.view.Surface
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.ExperimentalPersistentRecording
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -20,12 +24,15 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import dev.tvsopen.log.Log
+import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.Session
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,9 +45,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * One foreground trip capture at a time: CameraX preview and recording, the
- * telemetry journal, and the trip's files. Process-scoped (see [get]) so a
- * clip still finalizes when the screen that started it goes away.
+ * Process-scoped trip capture controller: CameraX preview and persistent video
+ * recording, selectable quality and frame rate, the telemetry journal, and the
+ * foreground [TripRecordingService] that keeps capture running across app
+ * switches or in-app screen blackout.
  *
  * Main-thread API. File work runs on [io]; CameraX events arrive on the main
  * executor.
@@ -70,94 +78,130 @@ class TripCaptureController private constructor(private val app: Context) {
         val error: String? = null,
     )
 
-    val store = TripStore(File(app.filesDir, TRIPS_DIR))
-
-    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val recovery = io.async { recoverTrips() }
-    private val _state = MutableStateFlow(State())
-    val state: StateFlow<State> = _state.asStateFlow()
-
-    private val recorder = Recorder.Builder().setQualitySelector(QUALITY).build()
-    private val videoCapture = VideoCapture.withOutput(recorder)
-    private var provider: ProcessCameraProvider? = null
-    private var active: Active? = null
-    private var bound = false
-    private var stopBeforeRecord = false
-    private var unbindAfterFinalize = false
+    /** Controller-owned lifecycle so backgrounding MainActivity does not close the camera. */
+    private class CaptureLifecycle : LifecycleOwner {
+        val registry = LifecycleRegistry(this).apply {
+            currentState = Lifecycle.State.CREATED
+        }
+        override val lifecycle: Lifecycle get() = registry
+    }
 
     /** Everything one running capture owns. Touched on the main thread. */
     private class Active(
         val files: TripFiles,
         val manifest: TripManifest,
         val telemetry: TelemetryRecorder,
+        val settings: TripVideoSettings,
         val requestNs: Long,
     ) {
         val sampler = StatusSampler()
         var startNs: Long? = null
         var recording: Recording? = null
+        var lastNotifiedSecond: Long = -1L
     }
 
-    /** Show the rear camera in [surface] for as long as [owner] is started. */
-    fun bind(owner: LifecycleOwner, surface: Preview.SurfaceProvider) {
-        bound = true
-        val future = ProcessCameraProvider.getInstance(app)
-        future.addListener(
-            {
-                runCatching {
-                    if (!bound || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return@runCatching
-                    val p = future.get()
-                    provider = p
-                    unbindAfterFinalize = false
-                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(surface) }
-                    p.unbindAll()
-                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture)
-                }.onFailure {
-                    Log.e(TAG, "camera bind failed", it)
-                    _state.update { s -> s.copy(error = "Camera unavailable: ${it.message}") }
-                }
-            },
-            ContextCompat.getMainExecutor(app),
-        )
-    }
+    val store = TripStore(File(app.filesDir, TRIPS_DIR))
+    val state: StateFlow<State> get() = liveState
 
-    /**
-     * Leave the screen: finalize any clip in progress, then release the
-     * camera. Unbinding mid-clip would end it as "camera closed", so the
-     * release waits for CameraX to finalize.
-     */
-    fun unbind() {
-        bound = false
-        if (active == null && _state.value.phase != Phase.STARTING) {
-            provider?.unbindAll()
-        } else {
-            unbindAfterFinalize = true
-            stop()
+    private val prefs = RidePrefs.load(app)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recovery = io.async { recoverTrips() }
+
+    private val _videoSettings = MutableStateFlow(
+        TripVideoSettings(
+            quality = TripVideoQuality.fromId(prefs.tripVideoQuality),
+            frameRate = TripFrameRate.fromFps(prefs.tripFrameRate),
+        ),
+    )
+    val videoSettings: StateFlow<TripVideoSettings> = _videoSettings.asStateFlow()
+
+    private val _capabilities = MutableStateFlow(SupportedVideoCapabilities())
+    val capabilities: StateFlow<SupportedVideoCapabilities> = _capabilities.asStateFlow()
+
+    private val captureLifecycle = CaptureLifecycle()
+    private var cameraAeRanges: Set<IntRange> = emptySet()
+    private var recorder: Recorder? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var previewSurface: Preview.SurfaceProvider? = null
+    private var previewUseCase: Preview? = null
+    private var provider: ProcessCameraProvider? = null
+    private var active: Active? = null
+    private var stopBeforeRecord = false
+
+    private val isIdle: Boolean
+        get() = active == null && _liveState.value.phase == Phase.IDLE
+
+    /** Attach the viewfinder surface; safe both while idle and mid-recording. */
+    fun attachPreview(surface: Preview.SurfaceProvider) {
+        previewSurface = surface
+        withCameraProvider { p ->
+            probeCapabilitiesIfNeeded(p)
+            val vc = ensureVideoCapture()
+            val activeSurface = previewSurface
+            if (activeSurface != null) {
+                captureLifecycle.registry.currentState = Lifecycle.State.RESUMED
+                bindWithPreview(p, vc, activeSurface)
+            } else if (isIdle) {
+                releaseCameraHardware(p)
+            }
         }
     }
 
     /**
-     * Start a trip: create its files, start the telemetry journal, then ask
-     * CameraX to record. [rotation] is the display's `Surface.ROTATION_*`,
-     * which fixes portrait or landscape for the clip.
+     * Detach the viewfinder surface.
+     *
+     * When idle, releases the camera hardware completely. While a clip is
+     * recording, unbinds only [Preview] so [VideoCapture] continues encoding in
+     * the background or while the screen is blacked out.
      */
-    fun start(model: VehicleModel, audio: Boolean, vehicleConnected: Boolean, rotation: Int = Surface.ROTATION_0) {
-        if (_state.value.phase != Phase.IDLE) return
+    fun detachPreview() {
+        previewSurface = null
+        val oldPreview = previewUseCase
+        previewUseCase = null
+        oldPreview?.setSurfaceProvider(null)
+        if (isIdle) {
+            releaseCameraHardware(provider)
+        } else if (oldPreview != null) {
+            runCatching { provider?.unbind(oldPreview) }
+        }
+    }
+
+    fun setQuality(quality: TripVideoQuality) {
+        if (isIdle) applySettings(_videoSettings.value.copy(quality = quality))
+    }
+
+    fun setFrameRate(frameRate: TripFrameRate) {
+        if (isIdle) applySettings(_videoSettings.value.copy(frameRate = frameRate))
+    }
+
+    /**
+     * Start a trip: create its files, start the telemetry journal, then ask
+     * CameraX to record persistently under [TripRecordingService].
+     */
+    fun start(
+        model: VehicleModel,
+        audio: Boolean,
+        vehicleConnected: Boolean,
+        rotation: Int = Surface.ROTATION_0,
+    ) {
+        if (_liveState.value.phase != Phase.IDLE) return
+        val chosen = _videoSettings.value
         stopBeforeRecord = false
-        _state.update { it.copy(phase = Phase.STARTING, recordedNanos = 0, error = null) }
+        _liveState.update { it.copy(phase = Phase.STARTING, recordedNanos = 0, error = null) }
         io.launch {
-            val prepared = runCatching { prepare(model, audio, vehicleConnected) }
+            val prepared = runCatching { prepare(model, audio, vehicleConnected, chosen) }
             withContext(Dispatchers.Main) {
                 prepared.fold(
-                    onSuccess = {
-                        if (stopBeforeRecord || !bound) {
-                            abortBeforeRecord(it)
+                    onSuccess = { capture ->
+                        if (stopBeforeRecord) {
+                            abortBeforeRecord(capture)
                         } else {
-                            record(it, audio, rotation)
+                            startCameraRecording(capture, audio, rotation)
                         }
                     },
-                    onFailure = {
-                        releasePendingUnbind()
-                        fail("Cannot start the trip: ${it.message}")
+                    onFailure = { err ->
+                        releaseCameraIfNoPreview()
+                        fail("Cannot start the trip: ${err.message}")
                     },
                 )
             }
@@ -169,14 +213,14 @@ class TripCaptureController private constructor(private val app: Context) {
         val capture = active
         if (capture != null) {
             capture.recording?.stop()
-            _state.update { it.copy(phase = Phase.FINALIZING) }
-        } else if (_state.value.phase == Phase.STARTING) {
+            _liveState.update { it.copy(phase = Phase.FINALIZING) }
+        } else if (_liveState.value.phase == Phase.STARTING) {
             stopBeforeRecord = true
-            _state.update { it.copy(phase = Phase.FINALIZING) }
+            _liveState.update { it.copy(phase = Phase.FINALIZING) }
         }
     }
 
-    fun clearError() = _state.update { it.copy(error = null) }
+    fun clearError() = _liveState.update { it.copy(error = null) }
 
     suspend fun list(): List<TripEntry> = withContext(Dispatchers.IO) {
         recovery.await()
@@ -185,11 +229,168 @@ class TripCaptureController private constructor(private val app: Context) {
 
     /** Delete a trip; refused for the one being recorded. */
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
-        id != _state.value.tripId && store.delete(id)
+        id != _liveState.value.tripId && store.delete(id)
+    }
+
+    private fun applySettings(desired: TripVideoSettings) {
+        val caps = _capabilities.value
+        val next = if (caps.probed) caps.resolve(desired) else desired
+        prefs.tripVideoQuality = next.quality.id
+        prefs.tripFrameRate = next.frameRate.fps
+        if (next != _videoSettings.value || videoCapture == null) {
+            _videoSettings.value = next
+            val vc = rebuildVideoCapture(next)
+            val p = provider
+            val surface = previewSurface
+            if (p != null && surface != null) {
+                captureLifecycle.registry.currentState = Lifecycle.State.RESUMED
+                bindIdlePreviewAndVideo(p, vc, surface)
+            }
+        }
+    }
+
+    private fun withCameraProvider(block: (ProcessCameraProvider) -> Unit) {
+        val cached = provider
+        if (cached != null) {
+            runCatching { block(cached) }.onFailure(::reportCameraError)
+        } else {
+            val future = ProcessCameraProvider.getInstance(app)
+            future.addListener(
+                {
+                    runCatching {
+                        val loaded = future.get()
+                        provider = loaded
+                        block(loaded)
+                    }.onFailure(::reportCameraError)
+                },
+                ContextCompat.getMainExecutor(app),
+            )
+        }
+    }
+
+    private fun reportCameraError(err: Throwable) {
+        Log.e(TAG, "camera bind failed", err)
+        _liveState.update { s -> s.copy(error = "Camera unavailable: ${err.message}") }
+    }
+
+    private fun probeCapabilitiesIfNeeded(p: ProcessCameraProvider) {
+        if (_capabilities.value.probed) return
+        val backInfo = CameraSelector.DEFAULT_BACK_CAMERA.filter(p.availableCameraInfos).firstOrNull() ?: return
+        val caps = readCapabilities(backInfo)
+        cameraAeRanges = backInfo.supportedFrameRateRanges.map { it.lower..it.upper }.toSet()
+        _capabilities.value = caps
+        val resolved = caps.resolve(_videoSettings.value)
+        if (resolved != _videoSettings.value && isIdle) {
+            _videoSettings.value = resolved
+            recorder = null
+            videoCapture = null
+        }
+    }
+
+    private fun readCapabilities(info: CameraInfo): SupportedVideoCapabilities {
+        val rawQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
+        val mapped = rawQualities.mapNotNull(::fromCameraQuality).toSet()
+        val ranges = info.supportedFrameRateRanges.map { it.lower..it.upper }
+        return SupportedVideoCapabilities.fromCamera(mapped, ranges)
+    }
+
+    private fun ensureVideoCapture(): VideoCapture<Recorder> =
+        videoCapture ?: rebuildVideoCapture(_videoSettings.value)
+
+    private fun rebuildVideoCapture(settings: TripVideoSettings): VideoCapture<Recorder> {
+        val targetQuality = settings.quality.toCameraQuality()
+        val selector = QualitySelector.from(
+            targetQuality,
+            FallbackStrategy.lowerQualityOrHigherThan(targetQuality),
+        )
+        val builtRecorder = Recorder.Builder().setQualitySelector(selector).build()
+        val fpsRange = SupportedVideoCapabilities.bestAeFpsRange(settings.frameRate.fps, cameraAeRanges)
+        val builtCapture = VideoCapture.Builder(builtRecorder)
+            .setTargetFrameRate(Range(fpsRange.first, fpsRange.last))
+            .build()
+        recorder = builtRecorder
+        videoCapture = builtCapture
+        return builtCapture
+    }
+
+    private fun bindWithPreview(
+        p: ProcessCameraProvider,
+        vc: VideoCapture<Recorder>,
+        surface: Preview.SurfaceProvider,
+    ) {
+        if (isIdle) {
+            bindIdlePreviewAndVideo(p, vc, surface)
+        } else {
+            reattachPreviewDuringRecording(p, vc, surface)
+        }
+    }
+
+    private fun bindIdlePreviewAndVideo(
+        p: ProcessCameraProvider,
+        vc: VideoCapture<Recorder>,
+        surface: Preview.SurfaceProvider,
+    ) {
+        previewUseCase?.setSurfaceProvider(null)
+        val preview = Preview.Builder().build().also { it.setSurfaceProvider(surface) }
+        previewUseCase = preview
+        p.unbindAll()
+        p.bindToLifecycle(captureLifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, vc)
+    }
+
+    private fun reattachPreviewDuringRecording(
+        p: ProcessCameraProvider,
+        vc: VideoCapture<Recorder>,
+        surface: Preview.SurfaceProvider,
+    ) {
+        previewUseCase?.let { old ->
+            old.setSurfaceProvider(null)
+            runCatching { p.unbind(old) }
+        }
+        val preview = Preview.Builder().build().also { it.setSurfaceProvider(surface) }
+        previewUseCase = preview
+        runCatching {
+            if (p.isBound(vc)) {
+                p.bindToLifecycle(captureLifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+            } else {
+                p.bindToLifecycle(captureLifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, vc)
+            }
+        }.onFailure { err ->
+            // Keep the active clip safe if a HAL refuses dynamic preview attach mid-recording.
+            Log.w(TAG, "preview re-attach skipped while recording: ${err.message}")
+            preview.setSurfaceProvider(null)
+            previewUseCase = null
+        }
+    }
+
+    private fun startCameraRecording(capture: Active, audio: Boolean, rotation: Int) {
+        if (!hasPermission(Manifest.permission.CAMERA)) {
+            abortWithFailure(capture, "Camera permission is required to record")
+            return
+        }
+        withCameraProvider { p ->
+            probeCapabilitiesIfNeeded(p)
+            val vc = ensureVideoCapture()
+            captureLifecycle.registry.currentState = Lifecycle.State.RESUMED
+            if (!p.isBound(vc)) {
+                val surface = previewSurface
+                if (surface != null) {
+                    bindIdlePreviewAndVideo(p, vc, surface)
+                } else {
+                    p.unbindAll()
+                    p.bindToLifecycle(captureLifecycle, CameraSelector.DEFAULT_BACK_CAMERA, vc)
+                }
+            }
+            record(capture, vc, audio, rotation)
+        }
     }
 
     @Throws(IOException::class)
-    private suspend fun prepare(model: VehicleModel, audio: Boolean, connected: Boolean): Active {
+    private suspend fun prepare(
+        model: VehicleModel,
+        audio: Boolean,
+        connected: Boolean,
+        settings: TripVideoSettings,
+    ): Active {
         recovery.await()
         if (!store.hasCaptureSpace()) throw IOException("not enough free storage to start recording")
         val wallMs = System.currentTimeMillis()
@@ -202,10 +403,11 @@ class TripCaptureController private constructor(private val app: Context) {
             createdWallMs = wallMs,
             state = CaptureState.PREPARING,
             audioRequested = audio,
+            requestedQuality = settings.quality.id,
+            requestedFps = settings.frameRate.fps,
             rideSummaryId = activeRideId(),
         )
         val files = store.create(manifest)
-        // The journal starts immediately before the camera is asked to record.
         val header = JournalHeader(
             vehicle = model.id,
             catalogId = catalog?.id.orEmpty(),
@@ -219,33 +421,50 @@ class TripCaptureController private constructor(private val app: Context) {
             telemetry.stop(SystemClock.elapsedRealtimeNanos())
             throw IOException("another recording holds the telemetry tap")
         }
-        return Active(files, manifest, telemetry, requestNs = SystemClock.elapsedRealtimeNanos())
+        return Active(files, manifest, telemetry, settings, requestNs = SystemClock.elapsedRealtimeNanos())
     }
 
-    // Audio is enabled only after checking the runtime grant right here.
     @SuppressLint("MissingPermission")
-    private fun record(capture: Active, audio: Boolean, rotation: Int) {
-        videoCapture.targetRotation = rotation
-        val micGranted = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        val pending = recorder.prepareRecording(app, FileOutputOptions.Builder(capture.files.video).build())
-            .let { if (audio && micGranted) it.withAudioEnabled() else it }
+    @androidx.annotation.OptIn(ExperimentalPersistentRecording::class)
+    private fun record(
+        capture: Active,
+        vc: VideoCapture<Recorder>,
+        audio: Boolean,
+        rotation: Int,
+    ) {
+        vc.targetRotation = rotation
+        val micGranted = audio && hasPermission(Manifest.permission.RECORD_AUDIO)
+        TripRecordingService.start(
+            context = app,
+            withAudio = micGranted,
+            statusText = "00:00 · ${capture.settings.summaryLabel}",
+        )
+        val pending = vc.output
+            .prepareRecording(app, FileOutputOptions.Builder(capture.files.video).build())
+            .asPersistentRecording()
+            .let { if (micGranted) it.withAudioEnabled() else it }
         active = capture
-        _state.update { it.copy(tripId = capture.manifest.id) }
+        _liveState.update { it.copy(tripId = capture.manifest.id) }
         runCatching {
             capture.recording = pending.start(ContextCompat.getMainExecutor(app)) { onEvent(capture, it) }
-        }.onFailure {
-            Log.e(TAG, "recording did not start", it)
+        }.onFailure { err ->
+            Log.e(TAG, "recording did not start", err)
             active = null
-            io.launch {
-                TelemetryTap.detach(capture.telemetry)
-                capture.telemetry.stop(SystemClock.elapsedRealtimeNanos())
-                runCatching {
-                    store.save(capture.files, capture.manifest.copy(state = CaptureState.FAILED, error = it.message))
-                }
-            }
-            fail("Recording did not start: ${it.message}")
+            TripRecordingService.stop(app)
+            abortWithFailure(capture, "Recording did not start: ${err.message}")
         }
+    }
+
+    private fun abortWithFailure(capture: Active, uiMessage: String) {
+        releaseCameraIfNoPreview()
+        io.launch {
+            TelemetryTap.detach(capture.telemetry)
+            capture.telemetry.stop(SystemClock.elapsedRealtimeNanos())
+            runCatching {
+                store.save(capture.files, capture.manifest.copy(state = CaptureState.FAILED, error = uiMessage))
+            }
+        }
+        fail(uiMessage)
     }
 
     private fun onEvent(capture: Active, event: VideoRecordEvent) {
@@ -254,31 +473,46 @@ class TripCaptureController private constructor(private val app: Context) {
         when (event) {
             is VideoRecordEvent.Start -> {
                 capture.startNs = now
-                _state.update { it.copy(phase = Phase.RECORDING) }
+                _liveState.update { it.copy(phase = Phase.RECORDING) }
                 io.launch {
                     runCatching { store.save(capture.files, capture.manifest.copy(state = CaptureState.RECORDING)) }
                 }
             }
             is VideoRecordEvent.Status -> {
                 capture.sampler.offer(now, recorded)
-                _state.update { it.copy(recordedNanos = recorded) }
+                _liveState.update { it.copy(recordedNanos = recorded) }
+                notifyElapsedSecond(capture, recorded)
             }
-            is VideoRecordEvent.Finalize -> {
-                active = null
-                releasePendingUnbind()
-                _state.update { it.copy(phase = Phase.FINALIZING) }
-                val anchors = SyncAnchors(
-                    recordRequestMonoNs = capture.requestNs,
-                    startEventMonoNs = capture.startNs,
-                    finalizeEventMonoNs = now,
-                    status = capture.sampler.observations,
-                    videoZeroMonoNs = VideoZeroEstimate.estimate(capture.sampler.observations) ?: capture.startNs,
-                )
-                val error = if (event.hasError()) describe(event.error, event.cause) else null
-                io.launch { finish(capture, anchors, now, error) }
-            }
+            is VideoRecordEvent.Finalize -> handleFinalize(capture, event, now)
             else -> Unit
         }
+    }
+
+    private fun notifyElapsedSecond(capture: Active, recordedNanos: Long) {
+        val seconds = recordedNanos.coerceAtLeast(0L) / NANOS_PER_SECOND
+        if (seconds != capture.lastNotifiedSecond) {
+            capture.lastNotifiedSecond = seconds
+            TripRecordingService.updateNotification(
+                context = app,
+                statusText = "${formatClockSeconds(seconds)} · ${capture.settings.summaryLabel}",
+            )
+        }
+    }
+
+    private fun handleFinalize(capture: Active, event: VideoRecordEvent.Finalize, now: Long) {
+        active = null
+        TripRecordingService.stop(app)
+        releaseCameraIfNoPreview()
+        _liveState.update { it.copy(phase = Phase.FINALIZING) }
+        val anchors = SyncAnchors(
+            recordRequestMonoNs = capture.requestNs,
+            startEventMonoNs = capture.startNs,
+            finalizeEventMonoNs = now,
+            status = capture.sampler.observations,
+            videoZeroMonoNs = VideoZeroEstimate.estimate(capture.sampler.observations) ?: capture.startNs,
+        )
+        val error = if (event.hasError()) describe(event.error, event.cause) else null
+        io.launch { finish(capture, anchors, now, error) }
     }
 
     private suspend fun finish(capture: Active, anchors: SyncAnchors, finalizeNs: Long, error: String?) {
@@ -308,6 +542,7 @@ class TripCaptureController private constructor(private val app: Context) {
             TAG,
             "trip ${manifest.id} $state frames=${summary.framesWritten} dropped=${summary.framesDropped} " +
                 "video=${video?.let { "${it.width}x${it.height}r${it.rotationDegrees} ${it.durationUs}us" }} " +
+                "req=${manifest.requestedQuality}@${manifest.requestedFps}fps " +
                 "startup=${report.startupMs}ms startLag=${report.startEventLagMs}ms " +
                 "spread=${report.earlySpreadMs}ms drift=${report.driftMs}ms",
         )
@@ -320,7 +555,7 @@ class TripCaptureController private constructor(private val app: Context) {
             framesDropped = summary.framesDropped,
             error = problems,
         )
-        _state.update { it.copy(phase = Phase.IDLE, tripId = null, recordedNanos = 0, last = result) }
+        _liveState.update { it.copy(phase = Phase.IDLE, tripId = null, recordedNanos = 0, last = result) }
     }
 
     private fun recoverTrips(): List<TripEntry> = store.recoverInterrupted().map { entry ->
@@ -339,24 +574,34 @@ class TripCaptureController private constructor(private val app: Context) {
     }
 
     private fun abortBeforeRecord(capture: Active) {
-        releasePendingUnbind()
+        TripRecordingService.stop(app)
+        releaseCameraIfNoPreview()
         val now = SystemClock.elapsedRealtimeNanos()
         io.launch {
             finish(capture, SyncAnchors(recordRequestMonoNs = capture.requestNs), now, "stopped before camera started")
         }
     }
 
-    private fun releasePendingUnbind() {
-        if (unbindAfterFinalize) {
-            unbindAfterFinalize = false
-            provider?.unbindAll()
+    private fun releaseCameraIfNoPreview() {
+        if (previewSurface == null) {
+            releaseCameraHardware(provider)
         }
     }
+
+    private fun releaseCameraHardware(p: ProcessCameraProvider?) {
+        previewUseCase?.setSurfaceProvider(null)
+        previewUseCase = null
+        runCatching { p?.unbindAll() }
+        captureLifecycle.registry.currentState = Lifecycle.State.CREATED
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun activeRideId(): String? = Session.rides.value.firstOrNull { it.inProgress }?.startedAt?.toString()
 
     private fun fail(message: String) {
-        _state.update { it.copy(phase = Phase.IDLE, tripId = null, error = message) }
+        _liveState.update { it.copy(phase = Phase.IDLE, tripId = null, error = message) }
     }
 
     private fun describe(code: Int, cause: Throwable?): String {
@@ -374,12 +619,20 @@ class TripCaptureController private constructor(private val app: Context) {
     companion object {
         private const val TAG = "TripCapture"
         private const val TRIPS_DIR = "trips"
+        private const val NANOS_PER_SECOND = 1_000_000_000L
+        private const val SECONDS_PER_MINUTE = 60L
+        private const val SECONDS_PER_HOUR = 3_600L
 
-        /** 1080p when the camera supports it with preview, else 720p. */
-        private val QUALITY = QualitySelector.fromOrderedList(
-            listOf(Quality.FHD, Quality.HD),
-            FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
-        )
+        private val _liveState = MutableStateFlow(State())
+
+        /**
+         * Live capture state observable from Home or notifications without
+         * instantiating CameraX or touching disk when idle.
+         */
+        val liveState: StateFlow<State> = _liveState.asStateFlow()
+
+        val isBusy: Boolean
+            get() = _liveState.value.phase != Phase.IDLE
 
         // Holds only the application context, which lives as long as the process.
         @SuppressLint("StaticFieldLeak")
@@ -390,5 +643,36 @@ class TripCaptureController private constructor(private val app: Context) {
             instance ?: synchronized(this) {
                 instance ?: TripCaptureController(context.applicationContext).also { instance = it }
             }
+
+        /** Stop an active capture if one is running; safe when never initialized. */
+        fun stopActive() {
+            instance?.stop()
+        }
+
+        private fun TripVideoQuality.toCameraQuality(): Quality = when (this) {
+            TripVideoQuality.SD -> Quality.SD
+            TripVideoQuality.HD -> Quality.HD
+            TripVideoQuality.FHD -> Quality.FHD
+            TripVideoQuality.UHD -> Quality.UHD
+        }
+
+        private fun fromCameraQuality(quality: Quality): TripVideoQuality? = when (quality) {
+            Quality.SD -> TripVideoQuality.SD
+            Quality.HD -> TripVideoQuality.HD
+            Quality.FHD -> TripVideoQuality.FHD
+            Quality.UHD -> TripVideoQuality.UHD
+            else -> null
+        }
+
+        private fun formatClockSeconds(totalSeconds: Long): String {
+            val h = totalSeconds / SECONDS_PER_HOUR
+            val m = totalSeconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE
+            val s = totalSeconds % SECONDS_PER_MINUTE
+            return if (h > 0) {
+                String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+            } else {
+                String.format(Locale.ROOT, "%02d:%02d", m, s)
+            }
+        }
     }
 }

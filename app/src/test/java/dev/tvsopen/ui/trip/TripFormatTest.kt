@@ -2,6 +2,9 @@ package dev.tvsopen.ui.trip
 
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.SyncReport
+import dev.tvsopen.trip.TripCaptureController.Phase
+import dev.tvsopen.trip.TripManifest
+import dev.tvsopen.trip.VideoInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,5 +45,41 @@ class TripFormatTest {
             TripFormat.sync(SyncReport(411.6, 18.2, null, -3.4)),
         )
         assertEquals("Interrupted", TripFormat.state(CaptureState.INTERRUPTED))
+    }
+
+    @Test
+    fun `home card and blackout labels reflect background recording progress`() {
+        assertEquals(
+            "Film the ride and keep its telemetry for a HUD",
+            TripFormat.homeCardSubtitle(Phase.IDLE, 0L),
+        )
+        assertEquals(
+            "Recording in background · 01:05",
+            TripFormat.homeCardSubtitle(Phase.RECORDING, 65_000_000_000L),
+        )
+        assertEquals(
+            "00:42 · 1080p · 60 fps · Recording",
+            TripFormat.blackoutStatus(42_000_000_000L, "1080p · 60 fps"),
+        )
+    }
+
+    @Test
+    fun `recording metadata shows dimensions, target fps, size, and audio`() {
+        val ready = TripManifest(
+            id = "trip-1",
+            vehicle = "ronin_u368",
+            catalogId = "ronin_u368",
+            catalogRevision = 1,
+            createdWallMs = 1_000L,
+            state = CaptureState.READY,
+            audioRequested = true,
+            requestedQuality = "1080p",
+            requestedFps = 60,
+            video = VideoInfo(1920, 1080, 0, 125_000_000L, hasAudio = true, firstVideoSampleUs = 0L),
+        )
+        assertEquals(
+            "Ready · 02:05 · 1920×1080 · 60 fps · 4.0 MB · audio",
+            TripFormat.recordingMeta(ready, 4L * 1024 * 1024),
+        )
     }
 }

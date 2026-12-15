@@ -275,6 +275,32 @@ class RidePrefs private constructor(private val ctx: Context) {
             .apply()
     }
 
+    private val _tripVideoQuality = MutableStateFlow(
+        sp.getString(KEY_TRIP_VIDEO_QUALITY, DEFAULT_TRIP_QUALITY) ?: DEFAULT_TRIP_QUALITY,
+    )
+
+    /** Selected video quality ID for Trip Record (`480p`, `720p`, `1080p`, `2160p`). */
+    var tripVideoQuality: String
+        get() = _tripVideoQuality.value
+        set(value) {
+            _tripVideoQuality.value = value
+            sp.edit().putString(KEY_TRIP_VIDEO_QUALITY, value).apply()
+        }
+
+    val tripVideoQualityFlow: StateFlow<String> = _tripVideoQuality.asStateFlow()
+
+    private val _tripFrameRate = MutableStateFlow(sp.getInt(KEY_TRIP_FRAME_RATE, DEFAULT_TRIP_FPS))
+
+    /** Selected target frame rate for Trip Record (`24`, `30`, `60`). */
+    var tripFrameRate: Int
+        get() = _tripFrameRate.value
+        set(value) {
+            _tripFrameRate.value = value
+            sp.edit().putInt(KEY_TRIP_FRAME_RATE, value).apply()
+        }
+
+    val tripFrameRateFlow: StateFlow<Int> = _tripFrameRate.asStateFlow()
+
     companion object {
         private const val NAME = "tvsride"
         private const val KEY_RIDE_MODE = "ride_mode"
@@ -301,6 +327,10 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_RECENT_DESTINATIONS = "recent_destinations"
         private const val KEY_PARKED_AT = "parked_at"
         private const val KEY_PARKED_LABEL = "parked_label"
+        private const val KEY_TRIP_VIDEO_QUALITY = "trip_video_quality"
+        private const val KEY_TRIP_FRAME_RATE = "trip_frame_rate"
+        private const val DEFAULT_TRIP_QUALITY = "1080p"
+        private const val DEFAULT_TRIP_FPS = 30
         private const val KEY_SELECTED_MODEL_PREFIX = "selected_model_"
 
         private fun modelKey(address: String) = "$KEY_SELECTED_MODEL_PREFIX$address"

@@ -148,8 +148,9 @@ jobs:
       # fails here instead of shipping unreviewed. The DYNAMIC_RECEIVER
       # entry comes from androidx.profileinstaller via aapt2. Caller-ID
       # permissions stay deliberate; ANSWER_PHONE_CALLS is for the
-      # cluster's call buttons, and CALL_PHONE stays absent. CAMERA and
-      # RECORD_AUDIO are for foreground trip recording (dev.tvsopen.trip).
+      # cluster's call buttons, and CALL_PHONE stays absent. CAMERA,
+      # RECORD_AUDIO, FOREGROUND_SERVICE_CAMERA and
+      # FOREGROUND_SERVICE_MICROPHONE are for trip recording (dev.tvsopen.trip).
       - name: Assert merged permission set is exactly as expected
         run: |
           set -euo pipefail
@@ -173,8 +174,10 @@ jobs:
           android.permission.BLUETOOTH_SCAN
           android.permission.CAMERA
           android.permission.FOREGROUND_SERVICE
+          android.permission.FOREGROUND_SERVICE_CAMERA
           android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
           android.permission.FOREGROUND_SERVICE_LOCATION
+          android.permission.FOREGROUND_SERVICE_MICROPHONE
           android.permission.INTERNET
           android.permission.POST_NOTIFICATIONS
           android.permission.QUERY_ALL_PACKAGES

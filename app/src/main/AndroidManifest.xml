@@ -26,11 +26,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Trip recording (dev.tvsopen.trip): rear camera while the capture screen
-         is in the foreground, asked for on entry to that screen. The
-         microphone is off by default and asked for only when the rider
-         turns it on. No background camera mode. -->
+    <!-- Trip recording (dev.tvsopen.trip): rear camera started from the
+         capture screen, kept alive across app switches by TripRecordingService
+         with an ongoing Stop notification until the rider stops recording. The
+         microphone is off by default and asked for only when turned on. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -143,6 +145,11 @@
             android:name=".transport.RideService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
+
+        <service
+            android:name=".trip.TripRecordingService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
 
         <!-- Re-attach after reboot. Gated on the user having left the app in a
              riding state; see BootReceiver. -->

@@ -84,6 +84,8 @@ data class TilePalette(
     val neutral: Color,
     val accent: Color,
     val connected: Color,
+    val blackout: Color,
+    val onBlackout: Color,
 )
 
 private val LightTiles = TilePalette(
@@ -92,6 +94,8 @@ private val LightTiles = TilePalette(
     neutral = Color(0xFFF7F7F7),
     accent = Color(0xFFF7F7F7),
     connected = Color(0xFF05B169),   // status dot
+    blackout = Color(0xFF000000),    // true OLED pixel-off surface
+    onBlackout = Color(0xFF8A919E),  // dim wake hint on blackout
 )
 
 private val DarkTiles = TilePalette(
@@ -100,6 +104,8 @@ private val DarkTiles = TilePalette(
     neutral = Color(0xFF16181C),
     accent = Color(0xFF16181C),
     connected = Color(0xFF05B169),   // status dot
+    blackout = Color(0xFF000000),    // true OLED pixel-off surface
+    onBlackout = Color(0xFF8A919E),  // dim wake hint on blackout
 )
 
 val LocalTilePalette = staticCompositionLocalOf { LightTiles }

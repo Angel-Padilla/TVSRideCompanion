@@ -67,6 +67,8 @@ data class TripManifest(
     val createdWallMs: Long,
     val state: CaptureState,
     val audioRequested: Boolean,
+    val requestedQuality: String? = null,
+    val requestedFps: Int? = null,
     val anchors: SyncAnchors = SyncAnchors(),
     val video: VideoInfo? = null,
     /** Matching [dev.tvsopen.session.Ride.startedAt] when a connected ride overlapped capture. */
@@ -90,6 +92,8 @@ internal object TripManifestCodec {
         .put("createdWallMs", m.createdWallMs)
         .put("state", m.state.name)
         .put("audioRequested", m.audioRequested)
+        .putOpt("requestedQuality", m.requestedQuality)
+        .putOpt("requestedFps", m.requestedFps)
         .put("anchors", encode(m.anchors))
         .putOpt("video", m.video?.let(::encode))
         .putOpt("rideSummaryId", m.rideSummaryId)
@@ -102,10 +106,12 @@ internal object TripManifestCodec {
             id = o.getString("id"),
             vehicle = o.getString("vehicle"),
             catalogId = o.optStringOrNull("catalog"),
-            catalogRevision = if (o.has("catalogRevision")) o.getInt("catalogRevision") else null,
+            catalogRevision = o.optIntOrNull("catalogRevision"),
             createdWallMs = o.getLong("createdWallMs"),
             state = CaptureState.valueOf(o.getString("state")),
             audioRequested = o.getBoolean("audioRequested"),
+            requestedQuality = o.optStringOrNull("requestedQuality"),
+            requestedFps = o.optIntOrNull("requestedFps"),
             anchors = o.optJSONObject("anchors")?.let(::decodeAnchors) ?: SyncAnchors(),
             video = o.optJSONObject("video")?.let(::decodeVideo),
             rideSummaryId = o.optStringOrNull("rideSummaryId"),
@@ -156,6 +162,8 @@ internal object TripManifestCodec {
         hasAudio = o.getBoolean("hasAudio"),
         firstVideoSampleUs = o.getLong("firstVideoSampleUs"),
     )
+
+    private fun JSONObject.optIntOrNull(key: String): Int? = if (has(key) && !isNull(key)) getInt(key) else null
 
     private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) getLong(key) else null
 

@@ -17,6 +17,8 @@ import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.transport.RideService
 import dev.tvsopen.transport.ScooterPairing
 import dev.tvsopen.transport.ScooterScanner
+import dev.tvsopen.trip.TripCaptureController
+import dev.tvsopen.trip.TripRecordingService
 import dev.tvsopen.ui.app.AppActions
 import dev.tvsopen.ui.app.AppRoot
 import dev.tvsopen.ui.app.AppState
@@ -294,6 +296,8 @@ class MainActivity : AppCompatActivity() {
      * appears), then close every activity. Preferences and rides are kept.
      */
     private fun exitApp() {
+        TripCaptureController.stopActive()
+        TripRecordingService.stop(this)
         association.stopObserving()
         service.stop()
         finishAffinity()

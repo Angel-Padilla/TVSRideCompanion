@@ -36,6 +36,8 @@ class TripStoreTest {
         val m = manifest("trip-a").copy(
             state = CaptureState.READY,
             audioRequested = true,
+            requestedQuality = "2160p",
+            requestedFps = 60,
             anchors = SyncAnchors(
                 recordRequestMonoNs = 10,
                 startEventMonoNs = 20,

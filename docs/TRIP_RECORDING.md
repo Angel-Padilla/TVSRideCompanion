@@ -33,8 +33,8 @@ RECORDING                            SELECTED ELEMENT
 
 ### Initial scope and defaults
 
-- One foreground clip per trip project. Start and Stop are explicit. Leaving the recording screen or losing the camera requests finalization of the current clip. Review and editing happen after finalization.
-- Rear camera, 1080p when the camera supports the preview-and-recording combination, with 720p fallback. The saved clip determines the export aspect ratio and default dimensions. Microphone is off by default and requires its own permission if enabled. Export preserves recorded audio when present.
+- One active clip per trip project. Start and Stop are explicit (from the Capture screen or the ongoing recording notification). Leaving the recording screen or switching to navigation keeps the clip recording in the background through `TripRecordingService`, and an in-app **Screen off** mode blanks the OLED display and pauses preview rendering to save battery while recording. Review and editing happen after finalization.
+- Rear camera with selectable quality (`480p`, `720p`, `1080p` default, `4K`) and target frame rate (`24 fps`, `30 fps` default, `60 fps`), filtered against hardware capabilities with automatic fallback. The saved clip determines the export aspect ratio and default dimensions. Microphone is off by default and requires its own permission if enabled. Export preserves recorded audio when present.
 - Start with a blank layout or a preset containing speed, RPM, and gear. Store the HUD layout per trip. The rider can save it as a preset and reuse it as an editable copy. Export jobs snapshot their settings when started.
 - Pause and resume within a clip, multi-camera or multi-clip editing, external video import, and capture with the screen locked are separate follow-up work. First release uses post-recording HUD preview. This keeps video capture and export independent.
 
@@ -117,7 +117,7 @@ A trip project uses an app-private directory with a generated ID. The original a
 ### Integration in the fork
 
 - Add a Trip Record destination from Home and dedicated Compose screens for Capture, Recordings, and Review. Keep camera and media logic out of Composables. Use the existing theme and controls. The foreground capture UI keeps the screen on for the clip and restores normal behavior at finalization.
-- Reuse the existing GATT receiver and model selection. Camera enablement adds the runtime `CAMERA` permission on entry to capture. Request `RECORD_AUDIO` only when the rider enables the microphone. Update the fork's exact merged-permissions CI assertion alongside those changes. The trip feature adds no background camera mode or cluster writes.
+- Reuse the existing GATT receiver and model selection. Camera enablement adds the runtime `CAMERA` permission on entry to capture, plus `FOREGROUND_SERVICE_CAMERA` and `FOREGROUND_SERVICE_MICROPHONE` for background trip capture. Request `RECORD_AUDIO` only when the rider enables the microphone (and include the microphone foreground-service type only when audio is enabled and granted). Update the fork's exact merged-permissions CI assertion alongside those changes. The trip feature adds no cluster writes.
 - Keep the first build on the fork's Android API 26 minimum and compile SDK 34 if compatible CameraX and Media3 releases satisfy the prototype. Check the selected artifacts' compile-SDK requirements before pinning versions. Make an SDK upgrade an explicit build change if required.
 - Run one export at a time while Review is active. Cancellation, editor changes, app interruption or export failure leave the original intact. Interruption of an export can be retried from its saved settings. Nothing requires a TVS account or a network connection.
 

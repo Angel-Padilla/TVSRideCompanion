@@ -60,8 +60,10 @@ import dev.tvsopen.session.Session
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.transport.ConnectionState
 import dev.tvsopen.transport.label
+import dev.tvsopen.trip.TripCaptureController
 import dev.tvsopen.ui.theme.LocalTilePalette
 import dev.tvsopen.ui.theme.NumberStyle
+import dev.tvsopen.ui.trip.TripFormat
 import kotlinx.coroutines.delay
 
 /**
@@ -460,14 +462,24 @@ private fun RidingCards(
 
 @Composable
 private fun TripRecordCard(topGap: Boolean, onOpen: () -> Unit) {
+    val capture by TripCaptureController.liveState.collectAsStateWithLifecycle()
+    val active = capture.phase != TripCaptureController.Phase.IDLE
     if (topGap) Spacer(Modifier.height(12.dp))
     ActionCard(
         background = LocalTilePalette.current.accent,
         icon = Icons.Filled.Videocam,
         title = "Trip record",
-        subtitle = "Film the ride and keep its telemetry for a HUD",
+        subtitle = TripFormat.homeCardSubtitle(capture.phase, capture.recordedNanos),
         onClick = onOpen,
-        trailing = {},
+        trailing = {
+            if (active) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(MaterialTheme.colorScheme.error, CircleShape),
+                )
+            }
+        },
     )
 }
 
