@@ -1,6 +1,6 @@
 package dev.tvsopen.protocol
 
-/** Receive-only layouts for the five frame types seen on the Mexican Ronin. */
+/** Receive-only layouts for the Mexican Ronin's telemetry frame types. */
 internal object RoninU368Driver : ProtocolDriver by GenericDriver(VehicleModel.RONIN_U368) {
     override val capabilities = Capabilities(
         findMyScooter = false,
@@ -14,6 +14,8 @@ internal object RoninU368Driver : ProtocolDriver by GenericDriver(VehicleModel.R
     )
 
     override fun acceptsStartId(startId: Int): Boolean = startId == StartId.A5
+
+    override val signalCatalog: SignalCatalog get() = RoninU368Signals.catalog
 
     // The transport has already decoded the wire payload. Only publish data
     // from complete U368 telemetry packets that pass the inbound checksum.
@@ -72,6 +74,9 @@ internal object RoninU368Driver : ProtocolDriver by GenericDriver(VehicleModel.R
                 FieldSpec(Field.TRIP_DISTANCE, 8, length = 2, signed = true),
             ),
         ),
+        // Lap timing. Not in the parked capture and not reduced for the live
+        // dashboard; accepted so trip recording keeps it (RoninU368Signals).
+        FrameLayout(0x16, DataFrameType.SPEEDOMETER_DATA_5A_16_FRAME, emptyList()),
         FrameLayout(
             0x18,
             DataFrameType.SPEEDOMETER_DATA_5A_18_FRAME,

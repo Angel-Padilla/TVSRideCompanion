@@ -72,13 +72,33 @@ class RoninU368Test {
         assertNull(driver.decode(valid.copyOf().also { it[11] = 1 }))
         assertNull(driver.decode(valid.copyOf().also { it[19] = 0 }))
         assertNull(driver.decode(valid.copyOf().also {
-            it[1] = 0x16
+            it[1] = 0x13
             Checksum.apply(it)
         }))
         assertNull(driver.decode(valid.copyOf().also {
             it[0] = 0x5B
             Checksum.apply(it)
         }))
+    }
+
+    @Test
+    fun `lap frames are accepted for recording without changing the dashboard`() {
+        // 5A 16 is documented in the vendor parser but absent from the parked
+        // capture. It is accepted so trip recording keeps it; the live reducer
+        // has no Ronin lap fields, so engine readings stay as they were.
+        val lap = codec.fromWire(hex(engine)).also {
+            it[1] = 0x16
+            Checksum.apply(it)
+        }
+        val decoded = requireNotNull(driver.decode(lap))
+        assertEquals(0x16, decoded.dataId)
+        assertTrue(decoded.fields.isEmpty())
+
+        val before = Telemetry().reduce(frame(engine), driver.capabilities.fuelLowNibble, nowMillis = 1L)
+        val after = before.reduce(decoded, driver.capabilities.fuelLowNibble, nowMillis = 2L)
+        assertEquals(before.engineTempC, after.engineTempC)
+        assertEquals(before.batteryVoltage, after.batteryVoltage)
+        assertEquals(2L, after.lastFrameAt)
     }
 
     @Test

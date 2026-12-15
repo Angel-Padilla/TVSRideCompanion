@@ -14,6 +14,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.tvsopen.session.ParkedInfo
@@ -37,6 +38,7 @@ import dev.tvsopen.protocol.ProtocolDriver
 import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.ClusterAlert
 import dev.tvsopen.session.Session
+import dev.tvsopen.trip.TelemetryTap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -377,6 +379,9 @@ class RideService : android.app.Service() {
                         } else {
                             val decoded = driver.decode(frame.bytes)
                             if (decoded != null) {
+                                // Accepted frames only, stamped at receipt, for
+                                // a running trip recording (no-op otherwise).
+                                TelemetryTap.onFrame(frame.atElapsedNanos, frame.bytes)
                                 Session.onFrame(decoded)
                                 handleClusterButton(driver, decoded)
                             }
@@ -390,7 +395,15 @@ class RideService : android.app.Service() {
                 // actually reads — otherwise "Hud frames sent" stays 0 forever
                 // while the bridge counts privately.
                 launch {
-                    transport.state.collect { st -> onState(st) }
+                    transport.state.collect { st ->
+                        if (st != ConnectionState.CONNECTING) {
+                            TelemetryTap.onLink(
+                                SystemClock.elapsedRealtimeNanos(),
+                                st == ConnectionState.CONNECTED,
+                            )
+                        }
+                        onState(st)
+                    }
                 }
                 launch {
                     var lastAlert: ClusterAlert? = null

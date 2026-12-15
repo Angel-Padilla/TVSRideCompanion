@@ -32,6 +32,12 @@ interface ProtocolDriver {
     /** Decode an inbound frame, or null if it is not one this model emits. */
     fun decode(raw: ByteArray): DecodedFrame?
 
+    /**
+     * Every telemetry field this model documents, for trip recording. Null for
+     * a model with no catalog yet; such a model records no HUD telemetry.
+     */
+    val signalCatalog: SignalCatalog? get() = null
+
     // ---- outbound ----
 
     /** Keepalive packet sent continuously to hold the link and feed the dash. */

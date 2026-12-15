@@ -52,12 +52,26 @@ val ConnectionState.label: String
         ConnectionState.CONNECTED -> "Connected"
     }
 
-data class BleFrame(val direction: Direction, val bytes: ByteArray, val atMillis: Long) {
+/**
+ * One frame on the link. [atMillis] is wall-clock time for logs and display;
+ * [atElapsedNanos] is `SystemClock.elapsedRealtimeNanos()` taken as the
+ * notification arrived, before decoding, which is what trip recording aligns
+ * with video. The wall clock can jump; the monotonic clock cannot.
+ */
+data class BleFrame(
+    val direction: Direction,
+    val bytes: ByteArray,
+    val atMillis: Long,
+    val atElapsedNanos: Long,
+) {
     enum class Direction { INBOUND, OUTBOUND }
     override fun equals(other: Any?) =
         this === other || (other is BleFrame && direction == other.direction &&
-            bytes.contentEquals(other.bytes) && atMillis == other.atMillis)
-    override fun hashCode() = ((direction.ordinal * 31 + bytes.contentHashCode()) * 31 + atMillis.hashCode())
+            bytes.contentEquals(other.bytes) && atMillis == other.atMillis &&
+            atElapsedNanos == other.atElapsedNanos)
+    override fun hashCode() =
+        (((direction.ordinal * 31 + bytes.contentHashCode()) * 31 + atMillis.hashCode()) * 31 +
+            atElapsedNanos.hashCode())
 }
 
 /**
@@ -362,7 +376,14 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             // Re-arm the outage warning: the link came back, so the next drop is
             // news again rather than a continuation of the one already reported.
             dropWarned = false
-            emit(BleFrame(BleFrame.Direction.OUTBOUND, bytes, System.currentTimeMillis()))
+            emit(
+                BleFrame(
+                    BleFrame.Direction.OUTBOUND,
+                    bytes,
+                    System.currentTimeMillis(),
+                    SystemClock.elapsedRealtimeNanos(),
+                ),
+            )
         }
         ok
     }
@@ -405,6 +426,9 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         // inferred type leaks into `ok`.
         cont.resumeWith(Result.success(result))
     }
+
+    private fun inbound(bytes: ByteArray, receivedNanos: Long) =
+        BleFrame(BleFrame.Direction.INBOUND, bytes, System.currentTimeMillis(), receivedNanos)
 
     private fun emit(frame: BleFrame) {
         _frames.tryEmit(frame)
@@ -529,8 +553,10 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
+            // Stamped first: alignment measures receipt, not decode or dispatch.
+            val receivedNanos = SystemClock.elapsedRealtimeNanos()
             if (g !== gatt) return
-            emit(BleFrame(BleFrame.Direction.INBOUND, codec.fromWire(value), System.currentTimeMillis()))
+            emit(inbound(codec.fromWire(value), receivedNanos))
         }
 
         @Deprecated("Superseded by the ByteArray overload on API 33+")
@@ -539,10 +565,11 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             g: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
         ) {
+            val receivedNanos = SystemClock.elapsedRealtimeNanos()
             if (g !== gatt) return
             @Suppress("DEPRECATION")
             val v = characteristic.value ?: return
-            emit(BleFrame(BleFrame.Direction.INBOUND, codec.fromWire(v), System.currentTimeMillis()))
+            emit(inbound(codec.fromWire(v), receivedNanos))
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
