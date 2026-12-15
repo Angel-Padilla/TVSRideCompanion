@@ -79,11 +79,10 @@ class TripTimelineTest {
     }
 
     @Test
-    fun `a held sample expires after the signal's freshness limit`() {
+    fun `a held sample persists across packet loss while connected`() {
         val last = U368Fixture.opening.last { it.plain[1] == 0x10.toByte() }.tUs
-        val limitUs = speed.freshnessMillis * 1_000
-        assertEquals(0.0, parked.valueAt(speed, last + limitUs)!!, 0.0)
-        assertNull(parked.valueAt(speed, last + limitUs + 1))
+        val longGapUs = speed.freshnessMillis * 1_000 * 5
+        assertEquals(0.0, parked.valueAt(speed, last + longGapUs)!!, 0.0)
     }
 
     @Test
@@ -129,8 +128,8 @@ class TripTimelineTest {
         assertEquals(12.5, t.valueAt(battery, 1_300_000)!!, 1e-9)
         assertEquals(30.0, t.valueAt(speed, 1_300_000)!!, 0.0)
         assertEquals(2, t.droppedFrames)
-        // Freshness still applies across a gap.
-        assertNull(t.valueAt(speed, 1_100_000 + speed.freshnessMillis * 1_000 + 1))
+        // Packet loss or delayed packets without a link-down break keep the last packet's values.
+        assertEquals(30.0, t.valueAt(speed, 1_100_000 + speed.freshnessMillis * 1_000 + 5_000_000)!!, 0.0)
     }
 
     @Test
