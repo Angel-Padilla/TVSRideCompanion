@@ -232,8 +232,14 @@ class TelemetrySignalsTest {
 
     @Test
     fun `presentations follow the signal kind`() {
-        assertEquals(setOf(Presentation.VALUE, Presentation.GAUGE), signal("u368.10.speed").presentations)
-        assertEquals(setOf(Presentation.INDICATOR, Presentation.VALUE), signal("u368.11.neutral").presentations)
+        assertEquals(
+            setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR),
+            signal("u368.10.speed").presentations,
+        )
+        assertEquals(
+            setOf(Presentation.VALUE, Presentation.ICON, Presentation.EPHEMERAL),
+            signal("u368.11.neutral").presentations,
+        )
         assertEquals(setOf(Presentation.VALUE), signal("u368.11.ride_mode").presentations)
         for (id in RoninU368Signals.presetSignalIds) assertNotNull(id, catalog.signal(id))
     }

@@ -7,6 +7,7 @@ import java.io.StringWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -204,5 +205,39 @@ class TripTimelineTest {
         )
         assertEquals(1_030L, estimate)
         assertEquals(1_025L, VideoZeroEstimate.estimate(listOf(obs(1_120, 100), obs(1_130, 100))))
+    }
+
+    @Test
+    fun `ephemeral alpha fades in quickly on turn-on and fades out quickly on turn-off or disconnect`() {
+        val leftTurn = requireNotNull(catalog.signal("u368.11.left_turn"))
+        fun turnFrame(on: Boolean) = U368Fixture.status.copyOf().also {
+            val mask = 1 shl 1 // bit 1 of byte 13 is left_turn
+            it[13] = if (on) ((it[13].toInt() or mask).toByte()) else ((it[13].toInt() and mask.inv()).toByte())
+            Checksum.apply(it)
+        }
+        val t = timeline(
+            listOf(
+                LinkRecord(0, true),
+                FrameRecord(500_000, turnFrame(false)),
+                FrameRecord(1_000_000, turnFrame(true)),
+                FrameRecord(2_000_000, turnFrame(false)),
+            ),
+        )
+        // Steady OFF before 1.0s -> strictly invisible (0f)
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 800_000L), 1e-6f)
+        // Exact ON edge at 1.0s starts appearing (> 0f, < 0.2f), mid-fade at 1.1s is ~0.5f, settled at 1.2s is 1f
+        val edgeOn = t.ephemeralAlphaAt(leftTurn, 1_000_000L)
+        val midIn = t.ephemeralAlphaAt(leftTurn, 1_100_000L)
+        assertTrue("edgeOn=$edgeOn", edgeOn > 0f && edgeOn < 0.2f)
+        assertEquals(0.5f, midIn, 0.05f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 1_200_000L), 1e-6f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 1_800_000L), 1e-6f)
+
+        // Exact OFF edge at 2.0s starts fading (< 1f), mid-fade at 2.1s is ~0.5f, settled at 2.2s is 0f
+        val edgeOff = t.ephemeralAlphaAt(leftTurn, 2_000_000L)
+        val midOut = t.ephemeralAlphaAt(leftTurn, 2_100_000L)
+        assertTrue("edgeOff=$edgeOff", edgeOff < 1f && edgeOff > 0.8f)
+        assertEquals(0.5f, midOut, 0.05f)
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 2_200_000L), 1e-6f)
     }
 }

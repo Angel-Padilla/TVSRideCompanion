@@ -1,8 +1,10 @@
 package dev.tvsopen.trip
 
+import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.SignalCatalog
 import java.io.File
 import java.io.IOException
+import kotlin.math.roundToLong
 import org.json.JSONObject
 
 /** Whether an export publishes the untouched original MP4 or renders the HUD over it. */
@@ -127,10 +129,15 @@ internal fun visibleReadingSignature(
     if (catalog == null) return emptyList()
     return layout.orderedWidgets().map { widget ->
         val signal = catalog.signal(widget.signalId)
-        if (signal == null || widget.opacity <= 0f) {
-            null
-        } else {
-            timeline?.rawAt(signal, journalTimeUs)
+        when {
+            signal == null || widget.opacity <= 0f -> null
+            widget.presentation == Presentation.EPHEMERAL ->
+                timeline?.let {
+                    (it.ephemeralAlphaAt(signal, journalTimeUs) * EPHEMERAL_SIGNATURE_SCALE).roundToLong()
+                } ?: 0L
+            else -> timeline?.rawAt(signal, journalTimeUs)
         }
     }
 }
+
+private const val EPHEMERAL_SIGNATURE_SCALE = 1_000f
