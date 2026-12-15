@@ -129,13 +129,22 @@ internal fun visibleReadingSignature(
     if (catalog == null) return emptyList()
     return layout.orderedWidgets().map { widget ->
         val signal = catalog.signal(widget.signalId)
+        val lostBit = if (layout.showLostFrameWarning && signal != null &&
+            timeline?.isHeldAcrossLossAt(signal, journalTimeUs) == true
+        ) {
+            1L
+        } else {
+            0L
+        }
         when {
             signal == null || widget.opacity <= 0f -> null
-            widget.presentation == Presentation.EPHEMERAL ->
-                timeline?.let {
+            widget.presentation == Presentation.EPHEMERAL -> {
+                val permille = timeline?.let {
                     (it.ephemeralAlphaAt(signal, journalTimeUs) * EPHEMERAL_SIGNATURE_SCALE).roundToLong()
                 } ?: 0L
-            else -> timeline?.rawAt(signal, journalTimeUs)
+                (permille shl 1) or lostBit
+            }
+            else -> timeline?.rawAt(signal, journalTimeUs)?.let { raw -> (raw shl 1) or lostBit }
         }
     }
 }

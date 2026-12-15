@@ -243,4 +243,40 @@ class HudCanvasRendererTest {
         // Once the sample arrives at 1_000_000 us: HIDE renders too.
         assertFalse(nonTransparentCount(renderBitmap(hideLayout, timeline, timeUs = 1_000_000L)) == 0)
     }
+
+    @Test
+    fun `lost-frame corner warning mark renders even on vanished background and respects global toggle`() {
+        val timeline = sampleTimeline(speedKmh = 64) // single sample at 1_000_000 us
+        // Centered 256x144 widget at (192..448, 108..252) on 640x360 canvas, with 0% background opacity.
+        val layoutOn = HudLayout(
+            showLostFrameWarning = true,
+            widgets = listOf(
+                HudWidget(
+                    id = "w",
+                    signalId = "u368.10.speed",
+                    presentation = Presentation.VALUE,
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.4f,
+                    height = 0.4f,
+                    backgroundOpacity = 0f,
+                ),
+            ),
+        )
+        val layoutOff = layoutOn.withShowLostFrameWarning(false)
+
+        // Fresh at 1.5s: top-right corner region (410..446, 110..146) has 0 pixels because BG is vanished.
+        val freshBmp = renderBitmap(layoutOn, timeline, timeUs = 1_500_000L)
+        assertEquals(0, nonTransparentCount(freshBmp, left = 410, top = 110, right = 446, bottom = 146))
+
+        // Overdue at 5.0s (> 3.0s since last packet): value stays held AND amber corner mark appears!
+        val staleBmpOn = renderBitmap(layoutOn, timeline, timeUs = 5_000_000L)
+        val cornerPixels = nonTransparentCount(staleBmpOn, left = 410, top = 110, right = 446, bottom = 146)
+        assertTrue("amber warning mark drawn in corner ($cornerPixels px)", cornerPixels > 40)
+
+        // Flipping the single layout switch OFF hides the corner mark across elements while keeping the held value.
+        val staleBmpOff = renderBitmap(layoutOff, timeline, timeUs = 5_000_000L)
+        assertEquals(0, nonTransparentCount(staleBmpOff, left = 410, top = 110, right = 446, bottom = 146))
+        assertTrue(nonTransparentCount(staleBmpOff, left = 192, top = 108, right = 448, bottom = 252) > 200)
+    }
 }

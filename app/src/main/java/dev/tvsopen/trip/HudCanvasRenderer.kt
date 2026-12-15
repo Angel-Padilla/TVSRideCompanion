@@ -93,7 +93,9 @@ class HudCanvasRenderer {
         val raw = frame.timeline?.rawAt(signal, frame.journalTimeUs)
         val alpha = resolveWidgetAlpha(widget, signal, raw, frame)
         if (alpha > 0) {
-            drawWidget(canvas, viewport, widget, signal, HudValueFormatter.format(signal, raw), alpha)
+            val showLostMark = frame.layout.showLostFrameWarning &&
+                frame.timeline?.isHeldAcrossLossAt(signal, frame.journalTimeUs) == true
+            drawWidget(canvas, viewport, widget, signal, HudValueFormatter.format(signal, raw), alpha, showLostMark)
         }
     }
 
@@ -114,7 +116,7 @@ class HudCanvasRenderer {
         }
     }
 
-    @Suppress("LongParameterList") // internal draw pipeline passing resolved widget, signal, reading, and alpha
+    @Suppress("LongParameterList") // internal draw pipeline passing resolved widget, reading, alpha, and stale mark
     private fun drawWidget(
         canvas: Canvas,
         viewport: VideoViewport,
@@ -122,6 +124,7 @@ class HudCanvasRenderer {
         signal: SignalDef,
         reading: FormattedHudReading,
         alpha: Int,
+        showLostFrameMark: Boolean,
     ) {
         val w = widget.width * viewport.width
         val h = widget.height * viewport.height
@@ -151,8 +154,28 @@ class HudCanvasRenderer {
             Presentation.ICON -> drawBooleanIconCard(canvas, w, h, signal, widget, reading.indicatorActive == true)
             Presentation.EPHEMERAL -> drawBooleanIconCard(canvas, w, h, signal, widget, active = true)
         }
+        if (showLostFrameMark) {
+            drawLostFrameCornerMark(canvas, w, h)
+        }
 
         canvas.restoreToCount(saveCount)
+    }
+
+    private fun drawLostFrameCornerMark(canvas: Canvas, w: Float, h: Float) {
+        val shortSide = min(w, h)
+        val size = max(MIN_LOST_MARK_PX, shortSide * LOST_MARK_SIZE_FRACTION)
+        val inset = max(1f, shortSide * LOST_MARK_INSET_FRACTION)
+        val right = w / 2f - inset
+        val top = -h / 2f + inset
+        iconRect.set(right - size, top, right, top + size)
+        HudBooleanIcons.drawIcon(
+            canvas = canvas,
+            icon = HudBooleanIcon.WARNING,
+            bounds = iconRect,
+            colorArgb = HudBooleanIcons.COLOR_ON_AMBER,
+            paint = iconPaint,
+            scratchPath = iconScratchPath,
+        )
     }
 
     private fun drawCardBackground(canvas: Canvas, w: Float, h: Float, backgroundOpacity: Float) {
@@ -257,6 +280,9 @@ class HudCanvasRenderer {
         private const val PAD_X_FRACTION = 0.08f
         private const val PAD_Y_FRACTION = 0.10f
         private const val ICON_PAD_FRACTION = 0.12f
+        private const val LOST_MARK_SIZE_FRACTION = 0.17f
+        private const val LOST_MARK_INSET_FRACTION = 0.055f
+        private const val MIN_LOST_MARK_PX = 6f
         private const val LABEL_HEIGHT_FRACTION = 0.20f
         private const val VALUE_HEIGHT_FRACTION = 0.44f
         private const val UNIT_TO_VALUE_RATIO = 0.42f

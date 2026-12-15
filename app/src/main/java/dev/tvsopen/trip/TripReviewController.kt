@@ -172,6 +172,10 @@ class TripReviewController(
 
     fun resetSyncDelay() = setSyncDelayMs(0L)
 
+    fun setShowLostFrameWarning(enabled: Boolean) {
+        mutateLayout { it.withShowLostFrameWarning(enabled) }
+    }
+
     fun applyPreset(preset: HudPreset) {
         mutateLayout { it.applyPreset(preset) }
         _state.update { it.copy(selectedWidgetId = it.layout.orderedWidgets().lastOrNull()?.id) }

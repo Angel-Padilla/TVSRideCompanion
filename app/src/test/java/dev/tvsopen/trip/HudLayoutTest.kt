@@ -91,7 +91,9 @@ class HudLayoutTest {
             .applyPreset(HudPresets.starter(catalog, isPortrait = true))
             .withSyncDelay(-185L)
         val firstId = layout.orderedWidgets().first().id
-        val edited = layout.updateWidget(firstId) {
+        val edited = layout
+            .withShowLostFrameWarning(false)
+            .updateWidget(firstId) {
             it.copy(
                 rotationDegrees = 15f,
                 opacity = 0.65f,
@@ -108,6 +110,7 @@ class HudLayoutTest {
         val loaded = requireNotNull(store.loadHud(trip))
         assertEquals(edited, loaded)
         assertEquals(-185L, loaded.hudDelayMs)
+        assertFalse(loaded.showLostFrameWarning)
         assertEquals(0.2f, loaded.widget(firstId)!!.backgroundOpacity, 1e-6f)
         assertEquals(GaugeStyle.DIAL, loaded.widget(firstId)!!.gaugeStyle)
         assertEquals(BarStyle.SEGMENTED, loaded.widget(firstId)!!.barStyle)
