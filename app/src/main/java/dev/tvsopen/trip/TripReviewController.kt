@@ -65,6 +65,8 @@ class TripReviewController(
         val orientedWidth: Int = DEFAULT_VIDEO_W,
         val orientedHeight: Int = DEFAULT_VIDEO_H,
         val export: ExportJobSnapshot? = null,
+        val dataframeMessage: String? = null,
+        val dataframeError: Boolean = false,
     ) {
         val playable: Boolean get() = !loading && manifest?.video != null && error == null
         val isPortrait: Boolean get() = orientedHeight > orientedWidth
@@ -223,6 +225,51 @@ class TripReviewController(
 
     fun cancelExport() {
         exportJob?.cancel()
+    }
+
+    /** Stream the recording's telemetry journal to [uri] as CSV or JSON. */
+    fun exportDataframes(format: DataframeFormat, uri: Uri) {
+        val s = _state.value
+        val journal = s.journal
+        if (journal == null) {
+            _state.update {
+                it.copy(dataframeMessage = "No telemetry journal available for this clip", dataframeError = true)
+            }
+            return
+        }
+        val manifest = s.manifest
+        val catalog = s.catalog
+        val delayMs = s.layout.hudDelayMs
+        _state.update { it.copy(dataframeMessage = "Exporting ${format.label} dataframes…", dataframeError = false) }
+        scope.launch {
+            val result = TripDataframeExporter.exportToUri(
+                context = app,
+                uri = uri,
+                format = format,
+                manifest = manifest,
+                journal = journal,
+                catalog = catalog,
+                hudDelayMs = delayMs,
+            )
+            result.fold(
+                onSuccess = { count ->
+                    _state.update {
+                        it.copy(
+                            dataframeMessage = "Exported $count telemetry frames as ${format.label}",
+                            dataframeError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            dataframeMessage = "${format.label} export failed: ${err.message}",
+                            dataframeError = true,
+                        )
+                    }
+                },
+            )
+        }
     }
 
     override fun close() {

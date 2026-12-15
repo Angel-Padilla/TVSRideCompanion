@@ -72,11 +72,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tvsopen.trip.CaptureState
+import dev.tvsopen.trip.DataframeFormat
 import dev.tvsopen.trip.ExportMode
 import dev.tvsopen.trip.HudCanvasRenderer
 import dev.tvsopen.trip.HudFrame
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.SyncReport
+import dev.tvsopen.trip.TripDataframeExporter
 import dev.tvsopen.trip.TripExporter
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.trip.VideoViewport
@@ -105,11 +107,13 @@ internal class WidgetEditCallbacks(
     val onRemove: () -> Unit,
 )
 
+@Suppress("LongParameterList") // cohesive bundle of clip-level review and export callbacks
 internal class ReviewToolActions(
     val onOpenPicker: () -> Unit,
     val onOpenPresets: () -> Unit,
     val onOpenSync: () -> Unit,
     val onStartExport: (ExportMode) -> Unit,
+    val onExportDataframes: (DataframeFormat) -> Unit,
     val onCancelExport: () -> Unit,
     val onRetryExport: () -> Unit,
 )
@@ -140,6 +144,7 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     var elementDrawerOpen by rememberSaveable { mutableStateOf(false) }
     var toolsDrawerOpen by rememberSaveable { mutableStateOf(false) }
     val triggerExport = rememberExportTrigger(tripId, controller)
+    val triggerDataframes = rememberDataframeExportTrigger(tripId, controller)
 
     LaunchedEffect(state.selectedWidgetId) {
         if (state.selectedWidgetId == null) {
@@ -164,6 +169,10 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
             toolsDrawerOpen = false
             val action = if (mode == ExportMode.WITH_HUD) PendingDocAction.WITH_HUD else PendingDocAction.ORIGINAL
             triggerExport(action, mode)
+        },
+        onExportDataframes = { format ->
+            toolsDrawerOpen = false
+            triggerDataframes(format)
         },
         onCancelExport = controller::cancelExport,
         onRetryExport = {
@@ -233,6 +242,30 @@ private fun runExportAction(controller: TripReviewController, action: PendingDoc
         PendingDocAction.ORIGINAL -> controller.startExport(ExportMode.ORIGINAL, uri)
         PendingDocAction.WITH_HUD -> controller.startExport(ExportMode.WITH_HUD, uri)
         PendingDocAction.RETRY -> controller.retryLastExport(uri)
+    }
+}
+
+@Composable
+private fun rememberDataframeExportTrigger(
+    tripId: String,
+    controller: TripReviewController,
+): (DataframeFormat) -> Unit {
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(DataframeFormat.CSV.mimeType),
+    ) { uri: Uri? ->
+        if (uri != null) controller.exportDataframes(DataframeFormat.CSV, uri)
+    }
+    val jsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(DataframeFormat.JSON.mimeType),
+    ) { uri: Uri? ->
+        if (uri != null) controller.exportDataframes(DataframeFormat.JSON, uri)
+    }
+    return { format ->
+        val suggested = TripDataframeExporter.suggestedFileName(tripId, format)
+        when (format) {
+            DataframeFormat.CSV -> csvLauncher.launch(suggested)
+            DataframeFormat.JSON -> jsonLauncher.launch(suggested)
+        }
     }
 }
 
@@ -607,6 +640,10 @@ private fun ReviewBottomOverlay(
                 onRetry = onRetryExport,
             )
         }
+        val dfMessage = state.dataframeMessage
+        if (dfMessage != null && !toolsDrawerOpen) {
+            DataframeStatusPill(message = dfMessage, isError = state.dataframeError)
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -694,11 +731,61 @@ private fun ReviewToolsDrawerContent(
         Spacer(Modifier.width(6.dp))
         Text("Export original")
     }
+    Text(
+        text = "Telemetry dataframes",
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val hasFrames = state.journal != null
+        OutlinedButton(
+            onClick = { actions.onExportDataframes(DataframeFormat.CSV) },
+            enabled = hasFrames,
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Filled.FileDownload, contentDescription = null)
+            Spacer(Modifier.width(4.dp))
+            Text("Export CSV")
+        }
+        OutlinedButton(
+            onClick = { actions.onExportDataframes(DataframeFormat.JSON) },
+            enabled = hasFrames,
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Filled.FileDownload, contentDescription = null)
+            Spacer(Modifier.width(4.dp))
+            Text("Export JSON")
+        }
+    }
+    state.dataframeMessage?.let { msg ->
+        DataframeStatusPill(message = msg, isError = state.dataframeError)
+    }
     state.export?.let { job ->
         ExportStatusBanner(
             export = job,
             onCancel = actions.onCancelExport,
             onRetry = actions.onRetryExport,
+        )
+    }
+}
+
+@Composable
+private fun DataframeStatusPill(message: String, isError: Boolean) {
+    val border = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val textColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
+        border = BorderStroke(1.dp, border),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }

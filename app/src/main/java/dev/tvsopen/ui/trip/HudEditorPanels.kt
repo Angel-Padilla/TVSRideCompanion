@@ -17,14 +17,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,6 +60,7 @@ import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
+import dev.tvsopen.protocol.SignalKind
 import dev.tvsopen.protocol.SignalStatus
 import dev.tvsopen.trip.BarStyle
 import dev.tvsopen.trip.ExportJobSnapshot
@@ -535,7 +540,36 @@ internal fun ExportStatusBanner(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+internal const val ADD_ELEMENT_SEARCH_TAG = "add_element_search"
+
+internal fun filterCatalogSignals(
+    catalog: SignalCatalog,
+    selectedFrame: Int?,
+    query: String,
+): List<SignalDef> {
+    val base = selectedFrame?.let(catalog::signalsFor) ?: catalog.signals
+    val tokens = query.trim().lowercase(Locale.ROOT).split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+    return if (tokens.isEmpty()) {
+        base
+    } else {
+        base.filter { signal -> matchesAllTokens(signal, tokens) }
+    }
+}
+
+private fun matchesAllTokens(signal: SignalDef, tokens: List<String>): Boolean {
+    val frameLabel = RoninU368Signals.frameLabel(signal.frameId).lowercase(Locale.ROOT)
+    val compactFrame = frameLabel.replace(" ", "")
+    val kindAlias = if (signal.kind == SignalKind.FLAG) "flag boolean telltale icon" else signal.kind.name
+    val haystack = buildString {
+        append(signal.label.lowercase(Locale.ROOT)).append(' ')
+        append(signal.id.lowercase(Locale.ROOT)).append(' ')
+        append(frameLabel).append(' ').append(compactFrame).append(' ')
+        append(signal.unit?.lowercase(Locale.ROOT).orEmpty()).append(' ')
+        append(kindAlias.lowercase(Locale.ROOT))
+    }
+    return tokens.all(haystack::contains)
+}
+
 @Composable
 internal fun AddElementDialog(
     catalog: SignalCatalog,
@@ -543,44 +577,92 @@ internal fun AddElementDialog(
     onPick: (SignalDef) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedFrame by rememberSaveable { mutableStateOf<Int?>(null) }
-    val visibleSignals = remember(catalog, selectedFrame) {
-        selectedFrame?.let(catalog::signalsFor) ?: catalog.signals
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add HUD element") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = selectedFrame == null,
-                        onClick = { selectedFrame = null },
-                        label = { Text("All (${catalog.signals.size})") },
-                    )
-                    for (frameId in catalog.frameIds) {
-                        FilterChip(
-                            selected = selectedFrame == frameId,
-                            onClick = { selectedFrame = frameId },
-                            label = { Text(RoninU368Signals.frameLabel(frameId)) },
-                        )
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT_DP.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(visibleSignals, key = { it.id }) { signal ->
-                        SignalPickerRow(signal, timeline?.sampleCount(signal.id) ?: 0) {
-                            onPick(signal)
-                            onDismiss()
-                        }
-                    }
-                }
-            }
+            AddElementPickerContent(
+                catalog = catalog,
+                timeline = timeline,
+                onPick = { signal ->
+                    onPick(signal)
+                    onDismiss()
+                },
+            )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AddElementPickerContent(
+    catalog: SignalCatalog,
+    timeline: TripTimeline?,
+    onPick: (SignalDef) -> Unit,
+) {
+    var selectedFrame by rememberSaveable { mutableStateOf<Int?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val visibleSignals = remember(catalog, selectedFrame, searchQuery) {
+        filterCatalogSignals(catalog, selectedFrame, searchQuery)
+    }
+    LaunchedEffect(selectedFrame, searchQuery) {
+        listState.scrollToItem(0)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Search signals…") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(ADD_ELEMENT_SEARCH_TAG),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = selectedFrame == null,
+                onClick = { selectedFrame = null },
+                label = { Text("All (${catalog.signals.size})") },
+            )
+            for (frameId in catalog.frameIds) {
+                FilterChip(
+                    selected = selectedFrame == frameId,
+                    onClick = { selectedFrame = frameId },
+                    label = { Text(RoninU368Signals.frameLabel(frameId)) },
+                )
+            }
+        }
+        if (visibleSignals.isEmpty()) {
+            Text(
+                text = "No signals match \"$searchQuery\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(visibleSignals, key = { it.id }) { signal ->
+                    SignalPickerRow(signal, timeline?.sampleCount(signal.id) ?: 0) {
+                        onPick(signal)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -761,3 +843,4 @@ private const val PICKER_MAX_HEIGHT_DP = 360
 private const val PRESET_LIST_MAX_DP = 240
 private const val SMALL_SYNC_STEP_MS = 50L
 private const val LARGE_SYNC_STEP_MS = 500L
+private val WHITESPACE_REGEX = Regex("\\s+")
