@@ -1,0 +1,392 @@
+package dev.tvsopen.trip
+
+import android.content.Context
+import android.net.Uri
+import android.view.TextureView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import dev.tvsopen.protocol.SignalCatalog
+import dev.tvsopen.protocol.SignalCatalogs
+import dev.tvsopen.protocol.SignalDef
+import dev.tvsopen.protocol.VehicleModel
+import java.io.Closeable
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Owns playback, HUD layout persistence, presets, sync adjustment, and export
+ * for one saved trip project while Review is open. Keeps media and file work
+ * out of Composables.
+ */
+@Suppress("TooManyFunctions") // cohesive review controller for one trip session
+class TripReviewController(
+    context: Context,
+    val tripId: String,
+    private val store: TripStore = TripStore(File(context.applicationContext.filesDir, "trips")),
+    private val presetStore: HudPresetStore = HudPresetStore(File(context.applicationContext.filesDir, "trips")),
+) : Closeable {
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val saveMutex = Mutex()
+    private var pendingSaveLayout: HudLayout? = null
+    private var saveJob: Job? = null
+    private var exportJob: Job? = null
+    private var player: ExoPlayer? = null
+
+    data class State(
+        val loading: Boolean = true,
+        val error: String? = null,
+        val files: TripFiles? = null,
+        val manifest: TripManifest? = null,
+        val catalog: SignalCatalog? = null,
+        val journal: Journal? = null,
+        val timeline: TripTimeline? = null,
+        val layout: HudLayout = HudLayout(),
+        val presets: List<HudPreset> = emptyList(),
+        val selectedWidgetId: String? = null,
+        val isPlaying: Boolean = false,
+        val positionUs: Long = 0L,
+        val durationUs: Long = 0L,
+        val orientedWidth: Int = DEFAULT_VIDEO_W,
+        val orientedHeight: Int = DEFAULT_VIDEO_H,
+        val export: ExportJobSnapshot? = null,
+    ) {
+        val playable: Boolean get() = !loading && manifest?.video != null && error == null
+        val isPortrait: Boolean get() = orientedHeight > orientedWidth
+        val selectedWidget: HudWidget? get() = selectedWidgetId?.let(layout::widget)
+        val exporting: Boolean get() = export?.status == ExportStatus.RUNNING
+
+        /** Journal timestamp corresponding to the current [positionUs] and [HudLayout.hudDelayMs]. */
+        val currentJournalUs: Long
+            get() {
+                val m = manifest ?: return positionUs
+                val clock = resolveTripClock(m, journal, layout.hudDelayMs)
+                return clock.journalUs(positionUs, journal?.header?.monoStartNs ?: 0L)
+            }
+    }
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    init {
+        scope.launch { loadTrip() }
+    }
+
+    fun attachTextureView(view: TextureView) {
+        player?.setVideoTextureView(view)
+    }
+
+    fun detachTextureView(view: TextureView) {
+        player?.clearVideoTextureView(view)
+    }
+
+    fun togglePlay() {
+        val p = player ?: return
+        if (p.isPlaying) {
+            p.pause()
+        } else {
+            if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+            p.play()
+        }
+    }
+
+    fun pause() {
+        player?.pause()
+    }
+
+    fun seekToUs(targetUs: Long) {
+        val clampedUs = targetUs.coerceIn(0L, _state.value.durationUs.coerceAtLeast(0L))
+        _state.update { it.copy(positionUs = clampedUs) }
+        player?.seekTo(clampedUs / MICROS_PER_MILLI)
+    }
+
+    /** Sample the player's live media clock on VSYNC ticks during playback. */
+    fun syncPlayerClock() {
+        val p = player ?: return
+        val posUs = p.currentPosition.coerceAtLeast(0L) * MICROS_PER_MILLI
+        val durUs = p.duration.takeIf { it > 0L }?.times(MICROS_PER_MILLI) ?: _state.value.durationUs
+        _state.update { it.copy(positionUs = posUs, durationUs = durUs, isPlaying = p.isPlaying) }
+    }
+
+    fun selectWidget(id: String?) {
+        _state.update { s -> s.copy(selectedWidgetId = id?.takeIf { s.layout.widget(it) != null }) }
+    }
+
+    fun addElement(signal: SignalDef) {
+        val newId = HudLayout.newWidgetId()
+        mutateLayout { it.addWidget(signal = signal, isPortrait = _state.value.isPortrait, id = newId) }
+        selectWidget(newId)
+    }
+
+    fun updateWidget(id: String, transform: (HudWidget) -> HudWidget) {
+        mutateLayout { it.updateWidget(id, transform) }
+    }
+
+    fun bringSelectedForward() {
+        val id = _state.value.selectedWidgetId ?: return
+        mutateLayout { it.bringForward(id) }
+    }
+
+    fun sendSelectedBackward() {
+        val id = _state.value.selectedWidgetId ?: return
+        mutateLayout { it.sendBackward(id) }
+    }
+
+    fun duplicateSelected() {
+        val id = _state.value.selectedWidgetId ?: return
+        val copyId = HudLayout.newWidgetId()
+        mutateLayout { it.duplicateWidget(id, newId = copyId) }
+        selectWidget(copyId)
+    }
+
+    fun removeSelected() {
+        val id = _state.value.selectedWidgetId ?: return
+        mutateLayout { it.removeWidget(id) }
+        _state.update { it.copy(selectedWidgetId = null) }
+    }
+
+    fun setSyncDelayMs(delayMs: Long) {
+        mutateLayout { it.withSyncDelay(delayMs) }
+    }
+
+    fun adjustSyncDelayMs(deltaMs: Long) {
+        mutateLayout { it.withSyncDelay(it.hudDelayMs + deltaMs) }
+    }
+
+    fun resetSyncDelay() = setSyncDelayMs(0L)
+
+    fun applyPreset(preset: HudPreset) {
+        mutateLayout { it.applyPreset(preset) }
+        _state.update { it.copy(selectedWidgetId = it.layout.orderedWidgets().lastOrNull()?.id) }
+    }
+
+    fun saveCurrentAsPreset(name: String) {
+        val current = _state.value
+        val catalog = current.catalog
+        val isPortrait = current.isPortrait
+        val widgets = current.layout.widgets
+        scope.launch(Dispatchers.IO) {
+            runCatching { presetStore.save(name, widgets) }
+            val refreshed = presetStore.listAll(catalog, isPortrait)
+            _state.update { it.copy(presets = refreshed) }
+        }
+    }
+
+    fun deletePreset(presetId: String) {
+        val current = _state.value
+        val catalog = current.catalog
+        val isPortrait = current.isPortrait
+        scope.launch(Dispatchers.IO) {
+            runCatching { presetStore.delete(presetId) }
+            val refreshed = presetStore.listAll(catalog, isPortrait)
+            _state.update { it.copy(presets = refreshed) }
+        }
+    }
+
+    /** Snapshot current settings and start one export job (`Export original` or `Export with HUD`). */
+    fun startExport(mode: ExportMode, targetDocumentUri: Uri? = null) {
+        val s = _state.value
+        val files = s.files
+        val manifest = s.manifest
+        if (s.exporting || files == null || manifest == null) return
+        pause()
+        val job = TripExporter.newJobSnapshot(tripId = manifest.id, mode = mode, layout = s.layout)
+        launchExport(s, files, manifest, job, targetDocumentUri)
+    }
+
+    /** Retry a failed or interrupted export from its saved layout revision and sync snapshot. */
+    fun retryLastExport(targetDocumentUri: Uri? = null) {
+        val s = _state.value
+        val previous = s.export?.takeIf { !s.exporting && it.status != ExportStatus.SUCCEEDED } ?: return
+        val files = s.files
+        val manifest = s.manifest
+        if (files == null || manifest == null) return
+        pause()
+        val retried = TripExporter.newJobSnapshot(tripId = manifest.id, mode = previous.mode, layout = previous.layout)
+        launchExport(s, files, manifest, retried, targetDocumentUri)
+    }
+
+    fun cancelExport() {
+        exportJob?.cancel()
+    }
+
+    override fun close() {
+        exportJob?.cancel()
+        val unsaved = pendingSaveLayout
+        val files = _state.value.files
+        if (unsaved != null && files != null) {
+            pendingSaveLayout = null
+            runCatching { store.saveHud(files, unsaved) }
+        }
+        player?.release()
+        player = null
+        scope.cancel()
+    }
+
+    private suspend fun loadTrip() {
+        val loaded = withContext(Dispatchers.IO) { readDiskState() }
+        val video = loaded?.manifest?.video
+        val files = loaded?.files
+        when {
+            loaded == null -> _state.update { it.copy(loading = false, error = "Trip recording could not be found") }
+            video == null || files == null -> _state.value = loaded.copy(
+                loading = false,
+                error = "Clip does not contain a playable video track",
+            )
+            else -> {
+                _state.value = loaded.copy(
+                    loading = false,
+                    durationUs = video.durationUs,
+                    orientedWidth = video.orientedWidth,
+                    orientedHeight = video.orientedHeight,
+                )
+                setupPlayer(files, video)
+            }
+        }
+    }
+
+    private fun readDiskState(): State? {
+        val files = runCatching { store.files(tripId) }.getOrNull()
+        val loadedManifest = files?.let(store::load)
+        if (files == null || loadedManifest == null) return null
+        val probed = if (loadedManifest.video == null && files.video.isFile) VideoProbe.read(files.video) else null
+        val manifest = if (probed != null) {
+            loadedManifest.copy(video = probed).also { runCatching { store.save(files, it) } }
+        } else {
+            loadedManifest
+        }
+        val catalog = manifest.catalogId?.let(SignalCatalogs::forId)
+            ?: VehicleModel.entries.firstOrNull { it.id == manifest.vehicle }?.let(SignalCatalogs::forModel)
+        val journal = files.telemetry.takeIf(File::isFile)?.bufferedReader()?.use(TelemetryJournalReader::read)
+        val timeline = if (journal != null && catalog != null) TripTimeline.build(journal, catalog) else null
+        val isPortrait = manifest.video?.isPortrait == true
+        val layout = store.loadHud(files) ?: defaultLayout(catalog, isPortrait).also {
+            runCatching { store.saveHud(files, it) }
+        }
+        val presets = presetStore.listAll(catalog, isPortrait)
+        val lastExport = ExportJobStore.recoverIfInterrupted(files)
+        return State(
+            loading = false,
+            files = files,
+            manifest = manifest,
+            catalog = catalog,
+            journal = journal,
+            timeline = timeline,
+            layout = layout,
+            presets = presets,
+            export = lastExport,
+        )
+    }
+
+    private fun defaultLayout(catalog: SignalCatalog?, isPortrait: Boolean): HudLayout =
+        if (catalog != null) {
+            HudLayout().applyPreset(HudPresets.starter(catalog, isPortrait))
+        } else {
+            HudLayout().applyPreset(HudPresets.blank())
+        }
+
+    private fun setupPlayer(files: TripFiles, video: VideoInfo) {
+        val exo = ExoPlayer.Builder(app).build().apply {
+            repeatMode = Player.REPEAT_MODE_OFF
+            addListener(
+                object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        syncPlayerClock()
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        syncPlayerClock()
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            _state.update {
+                                it.copy(orientedWidth = videoSize.width, orientedHeight = videoSize.height)
+                            }
+                        }
+                    }
+                },
+            )
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(files.video)))
+            prepare()
+        }
+        player = exo
+        _state.update {
+            it.copy(
+                durationUs = video.durationUs,
+                orientedWidth = video.orientedWidth,
+                orientedHeight = video.orientedHeight,
+            )
+        }
+    }
+
+    private fun mutateLayout(transform: (HudLayout) -> HudLayout) {
+        var next: HudLayout? = null
+        _state.update { current ->
+            val updated = transform(current.layout)
+            next = updated
+            current.copy(layout = updated)
+        }
+        val files = _state.value.files
+        val toSave = next
+        if (files == null || toSave == null) return
+        pendingSaveLayout = toSave
+        if (saveJob?.isActive != true) {
+            saveJob = scope.launch(Dispatchers.IO) {
+                withContext(NonCancellable) {
+                    saveMutex.withLock {
+                        while (true) {
+                            val snapshot = pendingSaveLayout ?: break
+                            pendingSaveLayout = null
+                            runCatching { store.saveHud(files, snapshot) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchExport(
+        current: State,
+        files: TripFiles,
+        manifest: TripManifest,
+        job: ExportJobSnapshot,
+        targetDocumentUri: Uri?,
+    ) {
+        val request = TripExportRequest(
+            files = files,
+            manifest = manifest,
+            catalog = current.catalog,
+            journal = current.journal,
+            timeline = current.timeline,
+            layoutSnapshot = job.layout,
+        )
+        _state.update { it.copy(export = job) }
+        exportJob = scope.launch {
+            TripExporter.export(app, request, job, targetDocumentUri) { progress ->
+                _state.update { it.copy(export = progress) }
+            }
+        }
+    }
+
+    private companion object {
+        const val MICROS_PER_MILLI = 1_000L
+        const val DEFAULT_VIDEO_W = 1920
+        const val DEFAULT_VIDEO_H = 1080
+    }
+}

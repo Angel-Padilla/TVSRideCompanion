@@ -1,0 +1,573 @@
+package dev.tvsopen.ui.trip
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import dev.tvsopen.protocol.Presentation
+import dev.tvsopen.protocol.RoninU368Signals
+import dev.tvsopen.protocol.SignalCatalog
+import dev.tvsopen.protocol.SignalDef
+import dev.tvsopen.protocol.SignalStatus
+import dev.tvsopen.trip.ExportJobSnapshot
+import dev.tvsopen.trip.ExportMode
+import dev.tvsopen.trip.ExportStatus
+import dev.tvsopen.trip.HudPreset
+import dev.tvsopen.trip.HudWidget
+import dev.tvsopen.trip.MissingValueBehavior
+import dev.tvsopen.trip.SyncReport
+import dev.tvsopen.trip.TripTimeline
+import dev.tvsopen.ui.theme.LocalTilePalette
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SelectedElementPanel(
+    widget: HudWidget,
+    signal: SignalDef?,
+    callbacks: WidgetEditCallbacks,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ElementHeaderRow(signal, widget, callbacks)
+            PresentationRow(widget, signal, callbacks.onUpdate)
+            MissingValueRow(widget, callbacks.onUpdate)
+            PlacementInputsRow(widget, callbacks.onUpdate)
+            RotationAndOpacitySection(widget, callbacks.onUpdate)
+        }
+    }
+}
+
+@Composable
+private fun ElementHeaderRow(
+    signal: SignalDef?,
+    widget: HudWidget,
+    callbacks: WidgetEditCallbacks,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            val title = signal?.label ?: widget.signalId
+            val frameTag = signal?.let { RoninU368Signals.frameLabel(it.frameId) }
+            Text(
+                text = listOfNotNull(title, frameTag).joinToString(" · "),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text("Layer ${widget.layerOrder + 1}", style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton(onClick = callbacks.onBringForward) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Bring forward")
+        }
+        IconButton(onClick = callbacks.onSendBackward) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Send backward")
+        }
+        IconButton(onClick = callbacks.onDuplicate) {
+            Icon(Icons.Filled.ContentCopy, contentDescription = "Duplicate element")
+        }
+        IconButton(onClick = callbacks.onRemove) {
+            Icon(Icons.Filled.Delete, contentDescription = "Remove element")
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresentationRow(
+    widget: HudWidget,
+    signal: SignalDef?,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    val allowed = signal?.presentations ?: setOf(Presentation.VALUE)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in Presentation.entries) {
+            if (option in allowed) {
+                FilterChip(
+                    selected = widget.presentation == option,
+                    onClick = { onUpdate { it.copy(presentation = option) } },
+                    label = { Text(presentationLabel(option)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingValueRow(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("When missing:", style = MaterialTheme.typography.bodySmall)
+        FilterChip(
+            selected = widget.whenMissing == MissingValueBehavior.DASH,
+            onClick = { onUpdate { it.copy(whenMissing = MissingValueBehavior.DASH) } },
+            label = { Text("Show —") },
+        )
+        FilterChip(
+            selected = widget.whenMissing == MissingValueBehavior.HIDE,
+            onClick = { onUpdate { it.copy(whenMissing = MissingValueBehavior.HIDE) } },
+            label = { Text("Hide") },
+        )
+    }
+}
+
+@Composable
+private fun PlacementInputsRow(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PercentField(
+            label = "X %",
+            fraction = widget.centerX,
+            onFraction = { v -> onUpdate { it.copy(centerX = v) } },
+            modifier = Modifier.weight(1f),
+        )
+        PercentField(
+            label = "Y %",
+            fraction = widget.centerY,
+            onFraction = { v -> onUpdate { it.copy(centerY = v) } },
+            modifier = Modifier.weight(1f),
+        )
+        PercentField(
+            label = "W %",
+            fraction = widget.width,
+            onFraction = { v -> onUpdate { it.copy(width = v) } },
+            modifier = Modifier.weight(1f),
+        )
+        PercentField(
+            label = "H %",
+            fraction = widget.height,
+            onFraction = { v -> onUpdate { it.copy(height = v) } },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun RotationAndOpacitySection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DegreeField(
+            degrees = widget.rotationDegrees,
+            onDegrees = { deg -> onUpdate { it.copy(rotationDegrees = deg) } },
+            modifier = Modifier.weight(1f),
+        )
+        PercentField(
+            label = "Opacity %",
+            fraction = widget.opacity,
+            onFraction = { v -> onUpdate { it.copy(opacity = v) } },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Text("Rotation (${widget.rotationDegrees.roundToInt()}°)", style = MaterialTheme.typography.bodySmall)
+    Slider(
+        value = widget.rotationDegrees.coerceIn(-HALF_CIRCLE_DEG, HALF_CIRCLE_DEG),
+        onValueChange = { deg -> onUpdate { it.copy(rotationDegrees = deg) } },
+        valueRange = -HALF_CIRCLE_DEG..HALF_CIRCLE_DEG,
+    )
+    Text("Opacity (${(widget.opacity * PERCENT_SCALE).roundToInt()}%)", style = MaterialTheme.typography.bodySmall)
+    Slider(
+        value = widget.opacity,
+        onValueChange = { alpha -> onUpdate { it.copy(opacity = alpha) } },
+        valueRange = 0f..1f,
+    )
+}
+
+@Composable
+private fun PercentField(
+    label: String,
+    fraction: Float,
+    onFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formatted = remember(fraction) { String.format(Locale.ROOT, "%.1f", fraction * PERCENT_SCALE) }
+    var text by remember { mutableStateOf(formatted) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(formatted, focused) {
+        if (!focused) text = formatted
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { next ->
+            text = next
+            next.toFloatOrNull()?.let { onFraction(it / PERCENT_SCALE) }
+        },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+    )
+}
+
+@Composable
+private fun DegreeField(
+    degrees: Float,
+    onDegrees: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formatted = remember(degrees) { String.format(Locale.ROOT, "%.0f", degrees) }
+    var text by remember { mutableStateOf(formatted) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(formatted, focused) {
+        if (!focused) text = formatted
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { next ->
+            text = next
+            next.toFloatOrNull()?.let(onDegrees)
+        },
+        label = { Text("Rot °") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+    )
+}
+
+private fun presentationLabel(p: Presentation): String = when (p) {
+    Presentation.VALUE -> "Value"
+    Presentation.GAUGE -> "Gauge"
+    Presentation.INDICATOR -> "Indicator"
+}
+
+@Composable
+internal fun ExportStatusBanner(
+    export: ExportJobSnapshot,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val modeName = if (export.mode == ExportMode.WITH_HUD) "HUD video" else "Original video"
+            when (export.status) {
+                ExportStatus.RUNNING -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Exporting $modeName · ${export.progressPercent}%",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                    LinearProgressIndicator(
+                        progress = { export.progressPercent / PERCENT_SCALE },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                ExportStatus.SUCCEEDED -> {
+                    Text(
+                        "Exported $modeName (layout rev ${export.layoutRevision})",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    export.outputUri?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                ExportStatus.CANCELLED -> {
+                    Text("Export cancelled", style = MaterialTheme.typography.titleSmall)
+                }
+                ExportStatus.FAILED -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Export failed",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            export.error?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        OutlinedButton(onClick = onRetry) { Text("Retry") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AddElementDialog(
+    catalog: SignalCatalog,
+    timeline: TripTimeline?,
+    onPick: (SignalDef) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedFrame by rememberSaveable { mutableStateOf<Int?>(null) }
+    val visibleSignals = remember(catalog, selectedFrame) {
+        selectedFrame?.let(catalog::signalsFor) ?: catalog.signals
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add HUD element") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = selectedFrame == null,
+                        onClick = { selectedFrame = null },
+                        label = { Text("All (${catalog.signals.size})") },
+                    )
+                    for (frameId in catalog.frameIds) {
+                        FilterChip(
+                            selected = selectedFrame == frameId,
+                            onClick = { selectedFrame = frameId },
+                            label = { Text(RoninU368Signals.frameLabel(frameId)) },
+                        )
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(visibleSignals, key = { it.id }) { signal ->
+                        SignalPickerRow(signal, timeline?.sampleCount(signal.id) ?: 0) {
+                            onPick(signal)
+                            onDismiss()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun SignalPickerRow(signal: SignalDef, sampleCount: Int, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(signal.label, style = MaterialTheme.typography.titleSmall)
+                val meta = listOfNotNull(
+                    RoninU368Signals.frameLabel(signal.frameId),
+                    signal.unit,
+                    "Experimental".takeIf { signal.status == SignalStatus.EXPERIMENTAL },
+                ).joinToString(" · ")
+                Text(meta, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (sampleCount > 0) "$sampleCount samples" else "No samples",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (sampleCount > 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SyncAdjustmentDialog(
+    hudDelayMs: Long,
+    report: SyncReport?,
+    onSetDelayMs: (Long) -> Unit,
+    onAdjustMs: (Long) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(hudDelayMs.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(hudDelayMs, focused) {
+        if (!focused) text = hudDelayMs.toString()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Telemetry sync") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Positive delay moves the HUD later relative to the video. " +
+                        "Reset returns to the automatic estimate.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                report?.let {
+                    Text("Measured: ${TripFormat.sync(it)}", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        text = next
+                        next.toLongOrNull()?.let(onSetDelayMs)
+                    },
+                    label = { Text("HUD delay (ms)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { onAdjustMs(-LARGE_SYNC_STEP_MS) }, Modifier.weight(1f)) { Text("-500") }
+                    OutlinedButton(onClick = { onAdjustMs(-SMALL_SYNC_STEP_MS) }, Modifier.weight(1f)) { Text("-50") }
+                    OutlinedButton(onClick = { onAdjustMs(SMALL_SYNC_STEP_MS) }, Modifier.weight(1f)) { Text("+50") }
+                    OutlinedButton(onClick = { onAdjustMs(LARGE_SYNC_STEP_MS) }, Modifier.weight(1f)) { Text("+500") }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onReset) { Text("Reset to auto") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
+internal fun PresetsDialog(
+    presets: List<HudPreset>,
+    activePresetId: String?,
+    onApply: (HudPreset) -> Unit,
+    onSaveNew: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newName by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("HUD presets") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = PRESET_LIST_MAX_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(presets, key = { it.id }) { preset ->
+                        PresetRow(
+                            preset = preset,
+                            selected = preset.id == activePresetId,
+                            onApply = {
+                                onApply(preset)
+                                onDismiss()
+                            },
+                            onDelete = { onDelete(preset.id) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Save current as preset") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            onSaveNew(newName)
+                            newName = ""
+                        },
+                    ) { Text("Save") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun PresetRow(
+    preset: HudPreset,
+    selected: Boolean,
+    onApply: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        onClick = onApply,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(preset.name, style = MaterialTheme.typography.titleSmall)
+                Text("${preset.widgets.size} elements", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!preset.builtIn) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete preset")
+                }
+            }
+        }
+    }
+}
+
+private const val PERCENT_SCALE = 100f
+private const val HALF_CIRCLE_DEG = 180f
+private const val PICKER_MAX_HEIGHT_DP = 360
+private const val PRESET_LIST_MAX_DP = 240
+private const val SMALL_SYNC_STEP_MS = 50L
+private const val LARGE_SYNC_STEP_MS = 500L

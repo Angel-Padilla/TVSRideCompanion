@@ -54,6 +54,7 @@ class TripCaptureController private constructor(private val app: Context) {
     data class Result(
         val tripId: String,
         val state: CaptureState,
+        val playable: Boolean,
         val report: SyncReport,
         val framesRecorded: Int,
         val framesDropped: Int,
@@ -72,7 +73,7 @@ class TripCaptureController private constructor(private val app: Context) {
     val store = TripStore(File(app.filesDir, TRIPS_DIR))
 
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val recovery = io.async { store.recoverInterrupted() }
+    private val recovery = io.async { recoverTrips() }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -310,8 +311,31 @@ class TripCaptureController private constructor(private val app: Context) {
                 "startup=${report.startupMs}ms startLag=${report.startEventLagMs}ms " +
                 "spread=${report.earlySpreadMs}ms drift=${report.driftMs}ms",
         )
-        val result = Result(manifest.id, state, report, summary.framesWritten, summary.framesDropped, problems)
+        val result = Result(
+            tripId = manifest.id,
+            state = state,
+            playable = video != null,
+            report = report,
+            framesRecorded = summary.framesWritten,
+            framesDropped = summary.framesDropped,
+            error = problems,
+        )
         _state.update { it.copy(phase = Phase.IDLE, tripId = null, recordedNanos = 0, last = result) }
+    }
+
+    private fun recoverTrips(): List<TripEntry> = store.recoverInterrupted().map { entry ->
+        if (entry.manifest.video != null || !entry.files.video.isFile) {
+            entry
+        } else {
+            val probed = VideoProbe.read(entry.files.video)
+            if (probed == null) {
+                entry
+            } else {
+                val updated = entry.manifest.copy(video = probed)
+                runCatching { store.save(entry.files, updated) }
+                entry.copy(manifest = updated)
+            }
+        }
     }
 
     private fun abortBeforeRecord(capture: Active) {

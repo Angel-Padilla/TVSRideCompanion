@@ -84,9 +84,8 @@ import kotlinx.coroutines.launch
 private enum class TripPage { CAPTURE, RECORDINGS }
 
 /**
- * Trip Record: a full-screen takeover from Home with the camera capture and
- * the recordings list. Back stops a recording first; a second Back leaves.
- * Review, HUD editing and export are later steps of docs/TRIP_RECORDING.md.
+ * Trip Record: a full-screen takeover from Home with camera capture, saved
+ * recordings, and post-ride Review with HUD editing and MP4 export.
  */
 @Composable
 fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
@@ -94,38 +93,78 @@ fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
     val controller = remember(ctx) { TripCaptureController.get(ctx) }
     val state by controller.state.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(TripPage.CAPTURE) }
+    var reviewTripId by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoOpenedId by rememberSaveable { mutableStateOf(state.last?.tripId) }
+
+    LaunchedEffect(state.last) {
+        val finished = state.last
+        if (finished != null && finished.tripId != autoOpenedId) {
+            autoOpenedId = finished.tripId
+            if (finished.playable) {
+                reviewTripId = finished.tripId
+            }
+        }
+    }
+
+    val activeReviewId = reviewTripId
+    if (activeReviewId != null) {
+        TripReviewScreen(tripId = activeReviewId, onBack = { reviewTripId = null })
+        return
+    }
+
     val busy = state.phase != Phase.IDLE
     val back = { if (busy) controller.stop() else onClose() }
     BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = back) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text("Trip record", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            FilterChip(
-                selected = page == TripPage.CAPTURE,
-                onClick = { page = TripPage.CAPTURE },
-                label = { Text("Record") },
-                enabled = !busy,
-            )
-            Spacer(Modifier.width(8.dp))
-            FilterChip(
-                selected = page == TripPage.RECORDINGS,
-                onClick = { page = TripPage.RECORDINGS },
-                label = { Text("Recordings") },
-                enabled = !busy,
-            )
-            Spacer(Modifier.width(12.dp))
-        }
+        TripTopBar(page = page, busy = busy, onBack = back, onSelectPage = { page = it })
         when (page) {
-            TripPage.CAPTURE -> CapturePane(controller, state, vehicleModel, Modifier.weight(1f))
-            TripPage.RECORDINGS -> RecordingsPane(controller, state, Modifier.weight(1f))
+            TripPage.CAPTURE -> CapturePane(
+                controller = controller,
+                state = state,
+                vehicleModel = vehicleModel,
+                onOpenReview = { reviewTripId = it },
+                modifier = Modifier.weight(1f),
+            )
+            TripPage.RECORDINGS -> RecordingsPane(
+                controller = controller,
+                state = state,
+                onOpenReview = { reviewTripId = it },
+                modifier = Modifier.weight(1f),
+            )
         }
+    }
+}
+
+@Composable
+private fun TripTopBar(
+    page: TripPage,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onSelectPage: (TripPage) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Text("Trip record", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        FilterChip(
+            selected = page == TripPage.CAPTURE,
+            onClick = { onSelectPage(TripPage.CAPTURE) },
+            label = { Text("Record") },
+            enabled = !busy,
+        )
+        Spacer(Modifier.width(8.dp))
+        FilterChip(
+            selected = page == TripPage.RECORDINGS,
+            onClick = { onSelectPage(TripPage.RECORDINGS) },
+            label = { Text("Recordings") },
+            enabled = !busy,
+        )
+        Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -134,6 +173,7 @@ private fun CapturePane(
     controller: TripCaptureController,
     state: TripCaptureController.State,
     vehicleModel: VehicleModel,
+    onOpenReview: (String) -> Unit,
     modifier: Modifier,
 ) {
     val ctx = LocalContext.current
@@ -205,7 +245,7 @@ private fun CapturePane(
         }
         state.last?.takeIf { !busy }?.let {
             Spacer(Modifier.height(8.dp))
-            LastTrip(it)
+            LastTrip(it, onReview = { onOpenReview(it.tripId) })
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -300,15 +340,22 @@ private fun StatusLine(text: String, active: Boolean) {
 }
 
 @Composable
-private fun LastTrip(result: TripCaptureController.Result) {
-    TripCard {
-        Text(
-            "Saved · ${TripFormat.state(result.state)} · ${result.framesRecorded} telemetry frames" +
-                if (result.framesDropped > 0) " (${result.framesDropped} lost)" else "",
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text("Sync: ${TripFormat.sync(result.report)}", style = MaterialTheme.typography.bodySmall)
-        result.error?.let { ErrorText(it) }
+private fun LastTrip(result: TripCaptureController.Result, onReview: () -> Unit) {
+    TripCard(onClick = onReview.takeIf { result.playable }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Saved · ${TripFormat.state(result.state)} · ${result.framesRecorded} telemetry frames" +
+                        if (result.framesDropped > 0) " (${result.framesDropped} lost)" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text("Sync: ${TripFormat.sync(result.report)}", style = MaterialTheme.typography.bodySmall)
+                result.error?.let { ErrorText(it) }
+            }
+            if (result.playable) {
+                TextButton(onClick = onReview) { Text("Review") }
+            }
+        }
     }
 }
 
@@ -316,6 +363,7 @@ private fun LastTrip(result: TripCaptureController.Result) {
 private fun RecordingsPane(
     controller: TripCaptureController,
     state: TripCaptureController.State,
+    onOpenReview: (String) -> Unit,
     modifier: Modifier,
 ) {
     var refresh by remember { mutableIntStateOf(0) }
@@ -338,7 +386,13 @@ private fun RecordingsPane(
                 )
             }
             else -> items(list, key = { it.files.id }) { entry ->
-                RecordingRow(entry, deletable = entry.files.id != state.tripId) { pendingDelete = entry }
+                val reviewable = entry.manifest.video != null && entry.files.id != state.tripId
+                RecordingRow(
+                    entry = entry,
+                    deletable = entry.files.id != state.tripId,
+                    onReview = if (reviewable) ({ onOpenReview(entry.files.id) }) else null,
+                    onDelete = { pendingDelete = entry },
+                )
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -366,12 +420,17 @@ private fun RecordingsPane(
 }
 
 @Composable
-private fun RecordingRow(entry: TripEntry, deletable: Boolean, onDelete: () -> Unit) {
+private fun RecordingRow(
+    entry: TripEntry,
+    deletable: Boolean,
+    onReview: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
     val m = entry.manifest
     val created = remember(m.createdWallMs) {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.createdWallMs))
     }
-    TripCard {
+    TripCard(onClick = onReview) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(created, style = MaterialTheme.typography.titleSmall)
@@ -393,6 +452,9 @@ private fun RecordingRow(entry: TripEntry, deletable: Boolean, onDelete: () -> U
                 }
                 m.error?.let { ErrorText(it) }
             }
+            if (onReview != null) {
+                TextButton(onClick = onReview) { Text("Review") }
+            }
             IconButton(onClick = onDelete, enabled = deletable) {
                 Icon(Icons.Filled.Delete, contentDescription = "Delete recording")
             }
@@ -406,14 +468,26 @@ private fun ErrorText(text: String) {
 }
 
 @Composable
-private fun TripCard(content: @Composable () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = LocalTilePalette.current.neutral,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Column(Modifier.padding(14.dp)) { content() }
+private fun TripCard(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = LocalTilePalette.current.neutral,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Column(Modifier.padding(14.dp)) { content() }
+        }
+    } else {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = LocalTilePalette.current.neutral,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Column(Modifier.padding(14.dp)) { content() }
+        }
     }
 }
 

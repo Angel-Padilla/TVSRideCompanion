@@ -169,6 +169,7 @@ class TripFiles(val dir: File) {
     val video: File get() = File(dir, "original.mp4")
     val telemetry: File get() = File(dir, "telemetry.jsonl")
     val hud: File get() = File(dir, "hud.json")
+    val exportJob: File get() = File(dir, "export.json")
     val id: String get() = dir.name
 }
 
@@ -267,7 +268,7 @@ class TripStore(private val root: File) {
 private fun sizeOf(dir: File): Long = dir.walkBottomUp().filter(File::isFile).sumOf(File::length)
 
 @Throws(IOException::class)
-private fun writeAtomic(target: File, content: String) {
+internal fun writeAtomic(target: File, content: String) {
     val tmp = File(target.parentFile, "${target.name}.tmp")
     tmp.writeText(content)
     if (!tmp.renameTo(target)) {
