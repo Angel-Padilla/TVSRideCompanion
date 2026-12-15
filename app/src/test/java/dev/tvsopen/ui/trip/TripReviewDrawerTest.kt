@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -34,6 +35,8 @@ import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.HudBooleanIcons
 import dev.tvsopen.trip.HudLayout
 import dev.tvsopen.trip.HudPresets
+import dev.tvsopen.trip.ThresholdComparator
+import dev.tvsopen.trip.ThresholdMode
 import dev.tvsopen.trip.TripManifest
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.trip.VideoInfo
@@ -255,6 +258,52 @@ class TripReviewDrawerTest {
         val updatedSpeed = latestLayout?.orderedWidgets()?.first()
         assertEquals(HudBooleanIcons.COLOR_ON_AMBER, updatedSpeed?.textColorArgb)
         assertEquals(HudBooleanIcons.COLOR_ON_CYAN, updatedSpeed?.valueColorArgb)
+    }
+
+    @Test
+    fun indicatorControlsConfigureTernaryNeutralAndBinaryComparatorWithCustomColorAndShiftChevrons() {
+        var latestLayout: HudLayout? = null
+        val catalog = RoninU368Signals.catalog
+        val shiftSignal = requireNotNull(catalog.signal("u368.11.shift_indication"))
+        val initialLayout = HudLayout()
+            .applyPreset(HudPresets.starter(catalog, isPortrait = false))
+            .addWidget(shiftSignal, isPortrait = false, id = "shift-w")
+
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(initialLayout = initialLayout) { latestLayout = it }
+            }
+        }
+
+        // Open Added elements -> Shift indication defaults to Indicator (Ternary · 0) with Auto (Chevrons).
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithText("Indicator (Ternary · 0) · Layer 4").assertIsDisplayed()
+        composeRule.onNodeWithTag("added_element_row_shift-w").performClick()
+
+        composeRule.onNodeWithText("Auto (Chevrons)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(THRESHOLD_VALUE_INPUT_TAG).performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag(THRESHOLD_VALUE_INPUT_TAG).performTextInput("1")
+        assertEquals(1.0, latestLayout?.widget("shift-w")?.thresholdValue ?: -1.0, 1e-6)
+
+        // Switch Speed (numeric value) to Indicator -> Binary >= 60 with Violet light color and Hide when OFF.
+        composeRule.onNodeWithContentDescription("Close drawer").performClick()
+        composeRule.onNodeWithTag(SIMULATE_SELECT_SPEED_TAG).performClick()
+        composeRule.onNodeWithText("Indicator").performClick()
+        composeRule.onNodeWithText("Auto (Light)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Binary").performScrollTo().performClick()
+        composeRule.onNodeWithText(">=").performScrollTo().performClick()
+        composeRule.onNodeWithTag(THRESHOLD_VALUE_INPUT_TAG).performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag(THRESHOLD_VALUE_INPUT_TAG).performTextInput("60")
+        composeRule.onNodeWithText("Violet").performScrollTo().performClick()
+        composeRule.onNodeWithText("Hide when OFF").performScrollTo().performClick()
+
+        val speedInd = requireNotNull(latestLayout?.orderedWidgets()?.first())
+        assertEquals(Presentation.THRESHOLD, speedInd.presentation)
+        assertEquals(ThresholdMode.BINARY, speedInd.thresholdMode)
+        assertEquals(ThresholdComparator.GREATER_OR_EQUAL, speedInd.thresholdComparator)
+        assertEquals(60.0, speedInd.thresholdValue, 1e-6)
+        assertEquals(HudBooleanIcons.COLOR_ON_VIOLET, speedInd.onColorArgb)
+        assertEquals(0f, speedInd.iconOffOpacity, 1e-6f)
     }
 }
 

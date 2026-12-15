@@ -75,6 +75,9 @@ import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.MissingValueBehavior
 import dev.tvsopen.trip.SyncReport
+import dev.tvsopen.trip.ThresholdComparator
+import dev.tvsopen.trip.ThresholdMode
+import dev.tvsopen.trip.ThresholdVisualStyle
 import dev.tvsopen.trip.TripTimeline
 import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
@@ -293,8 +296,198 @@ private fun PresentationDetailsSection(
             TextAndValueAppearanceSection(widget, onUpdate)
         }
         Presentation.VALUE -> TextAndValueAppearanceSection(widget, onUpdate)
+        Presentation.THRESHOLD -> ThresholdIndicatorSection(widget, signal, onUpdate)
         Presentation.ICON -> BooleanColorSection(widget, signal, includeOffState = true, onUpdate = onUpdate)
         Presentation.EPHEMERAL -> BooleanColorSection(widget, signal, includeOffState = false, onUpdate = onUpdate)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThresholdIndicatorSection(
+    widget: HudWidget,
+    signal: SignalDef?,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Mode:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (mode in ThresholdMode.entries) {
+            FilterChip(
+                selected = widget.thresholdMode == mode,
+                onClick = { onUpdate { it.copy(thresholdMode = mode) } },
+                label = { Text(mode.label) },
+            )
+        }
+    }
+    if (widget.thresholdMode == ThresholdMode.BINARY) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Active when:",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            for (comp in ThresholdComparator.entries) {
+                FilterChip(
+                    selected = widget.thresholdComparator == comp,
+                    onClick = { onUpdate { it.copy(thresholdComparator = comp) } },
+                    label = { Text(comp.symbol) },
+                )
+            }
+        }
+    } else {
+        Text(
+            text = "> neutral lights Green / Up, < neutral lights Red / Down, = neutral is OFF",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    ThresholdValueField(
+        label = if (widget.thresholdMode == ThresholdMode.TERNARY) "Neutral value" else "Threshold value",
+        value = widget.thresholdValue,
+        onValueChange = { next -> onUpdate { it.copy(thresholdValue = next) } },
+    )
+    ThresholdVisualStyleRow(
+        widget = widget,
+        signalLabel = signal?.label.orEmpty(),
+        onSelect = { next -> onUpdate { it.copy(thresholdVisual = next) } },
+    )
+    ThresholdColorsAndOpacitySection(widget = widget, onUpdate = onUpdate)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThresholdVisualStyleRow(
+    widget: HudWidget,
+    signalLabel: String,
+    onSelect: (ThresholdVisualStyle) -> Unit,
+) {
+    val autoResolved = ThresholdVisualStyle.defaultVisualFor(widget.signalId, signalLabel)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Visual:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (style in ThresholdVisualStyle.entries) {
+            val chipLabel = if (style == ThresholdVisualStyle.AUTO) {
+                "Auto (${autoResolved.label})"
+            } else {
+                style.label
+            }
+            FilterChip(
+                selected = widget.thresholdVisual == style,
+                onClick = { onSelect(style) },
+                label = { Text(chipLabel) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThresholdColorsAndOpacitySection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    if (widget.thresholdMode == ThresholdMode.TERNARY) {
+        ColorSwatchRow(
+            title = "Greater (> neutral) color:",
+            autoArgb = HudBooleanIcons.COLOR_ON_GREEN,
+            selectedArgb = widget.onColorArgb,
+            swatches = HudBooleanIcons.onColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
+        )
+        ColorSwatchRow(
+            title = "Lower (< neutral) color:",
+            autoArgb = HudBooleanIcons.COLOR_ON_RED,
+            selectedArgb = widget.lowColorArgb,
+            swatches = HudBooleanIcons.onColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(lowColorArgb = chosen) } },
+        )
+    } else {
+        ColorSwatchRow(
+            title = "Light color:",
+            autoArgb = widget.thresholdComparator.defaultOnColorArgb(),
+            selectedArgb = widget.onColorArgb,
+            swatches = HudBooleanIcons.onColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
+        )
+    }
+    OpacitySliderRow(
+        label = "ON opacity",
+        fraction = widget.iconOnOpacity,
+        sliderTag = ICON_ON_OPACITY_SLIDER_TAG,
+        onFractionChange = { next -> onUpdate { it.copy(iconOnOpacity = next) } },
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "OFF opacity (${(widget.iconOffOpacity * PERCENT_SCALE).roundToInt()}%)",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = {
+                val target = if (widget.iconOffOpacity > 0f) 0f else 1f
+                onUpdate { it.copy(iconOffOpacity = target) }
+            },
+        ) {
+            Text(if (widget.iconOffOpacity > 0f) "Hide when OFF" else "Show when OFF")
+        }
+    }
+    Slider(
+        value = widget.iconOffOpacity.coerceIn(0f, 1f),
+        onValueChange = { next -> onUpdate { it.copy(iconOffOpacity = next) } },
+        valueRange = 0f..1f,
+        modifier = Modifier.testTag(ICON_OFF_OPACITY_SLIDER_TAG),
+    )
+    if (widget.iconOffOpacity > 0f) {
+        ColorSwatchRow(
+            title = "OFF color:",
+            autoArgb = HudBooleanIcons.defaultOffColorFor(widget.signalId),
+            selectedArgb = widget.offColorArgb,
+            swatches = HudBooleanIcons.offColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(offColorArgb = chosen) } },
+        )
+    }
+}
+
+@Composable
+private fun ThresholdValueField(
+    label: String,
+    value: Double,
+    onValueChange: (Double) -> Unit,
+) {
+    val formatted = remember(value) { formatThresholdNumber(value) }
+    var text by remember { mutableStateOf(formatted) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(formatted, focused) {
+        if (!focused) text = formatted
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { next ->
+            text = next
+            next.trim().toDoubleOrNull()?.takeIf(Double::isFinite)?.let(onValueChange)
+        },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .testTag(THRESHOLD_VALUE_INPUT_TAG),
+    )
+}
+
+private fun formatThresholdNumber(value: Double): String {
+    val asLong = value.toLong()
+    return if (value == asLong.toDouble()) {
+        asLong.toString()
+    } else {
+        String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
     }
 }
 
@@ -590,6 +783,7 @@ private fun presentationLabel(p: Presentation): String = when (p) {
     Presentation.VALUE -> "Value"
     Presentation.GAUGE -> "Gauge"
     Presentation.BAR -> "Bar"
+    Presentation.THRESHOLD -> "Indicator"
     Presentation.ICON -> "Icon"
     Presentation.EPHEMERAL -> "Ephemeral"
 }
@@ -663,6 +857,7 @@ internal const val ICON_ON_OPACITY_SLIDER_TAG = "element_icon_on_opacity_slider"
 internal const val ICON_OFF_OPACITY_SLIDER_TAG = "element_icon_off_opacity_slider"
 internal const val TEXT_OPACITY_SLIDER_TAG = "element_text_opacity_slider"
 internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
+internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
 
 internal fun filterCatalogSignals(
     catalog: SignalCatalog,
@@ -1050,6 +1245,15 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
     val presentationText = when (widget.presentation) {
         Presentation.GAUGE -> "Gauge (${widget.gaugeStyle.label})"
         Presentation.BAR -> "Bar (${widget.barStyle.label})"
+        Presentation.THRESHOLD -> {
+            val refText = formatThresholdNumber(widget.thresholdValue)
+            val modeText = if (widget.thresholdMode == ThresholdMode.TERNARY) {
+                "Ternary · $refText"
+            } else {
+                "${widget.thresholdComparator.symbol} $refText"
+            }
+            "Indicator ($modeText)"
+        }
         else -> presentationLabel(widget.presentation)
     }
     return listOfNotNull(

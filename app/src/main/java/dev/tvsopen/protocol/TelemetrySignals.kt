@@ -90,7 +90,7 @@ enum class SignalStatus {
 }
 
 /** Ways a HUD element can draw one signal. */
-enum class Presentation { VALUE, GAUGE, BAR, ICON, EPHEMERAL }
+enum class Presentation { VALUE, GAUGE, BAR, THRESHOLD, ICON, EPHEMERAL }
 
 /**
  * One vehicle telemetry field the HUD can show.
@@ -128,7 +128,9 @@ data class SignalDef(
         get() = when {
             kind == SignalKind.FLAG -> setOf(Presentation.VALUE, Presentation.ICON, Presentation.EPHEMERAL)
             kind == SignalKind.NUMBER && gauge != null ->
-                setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR)
+                setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR, Presentation.THRESHOLD)
+            kind == SignalKind.NUMBER || kind == SignalKind.CODE ->
+                setOf(Presentation.VALUE, Presentation.THRESHOLD)
             else -> setOf(Presentation.VALUE)
         }
 

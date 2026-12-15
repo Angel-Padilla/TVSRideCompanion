@@ -50,6 +50,11 @@ data class HudWidget(
     val valueColorArgb: Int? = null,
     val valueOpacity: Float = 1f,
     val invertBoolean: Boolean = false,
+    val thresholdMode: ThresholdMode = ThresholdMode.TERNARY,
+    val thresholdComparator: ThresholdComparator = ThresholdComparator.GREATER,
+    val thresholdVisual: ThresholdVisualStyle = ThresholdVisualStyle.AUTO,
+    val thresholdValue: Double = 0.0,
+    val lowColorArgb: Int? = null,
     val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
     val barStyle: BarStyle = BarStyle.CONTINUOUS,
     val onColorArgb: Int? = null,
@@ -78,6 +83,7 @@ data class HudWidget(
             iconOffOpacity = sanitizeOpacity(iconOffOpacity),
             textOpacity = sanitizeOpacity(textOpacity),
             valueOpacity = sanitizeOpacity(valueOpacity),
+            thresholdValue = thresholdValue.takeIf(Double::isFinite) ?: 0.0,
         )
     }
 
@@ -218,12 +224,15 @@ data class HudLayout(
         private const val ICON_LANDSCAPE_HEIGHT = 0.18f
         private const val ICON_PORTRAIT_WIDTH = 0.22f
         private const val ICON_PORTRAIT_HEIGHT = 0.11f
+        private const val SHIFT_INDICATION_ID = "u368.11.shift_indication"
         private const val ID_RADIX = 36
         private const val ID_LENGTH = 6
         private const val WIDGET_ID_BOUND = 2_176_782_336L
 
-        fun defaultPresentation(signal: SignalDef): Presentation = when (signal.kind) {
-            SignalKind.FLAG -> Presentation.ICON
+        fun defaultPresentation(signal: SignalDef): Presentation = when {
+            signal.kind == SignalKind.FLAG -> Presentation.ICON
+            signal.id == SHIFT_INDICATION_ID && Presentation.THRESHOLD in signal.presentations ->
+                Presentation.THRESHOLD
             else -> Presentation.VALUE
         }
 
@@ -234,7 +243,7 @@ data class HudLayout(
                 } else {
                     HudWidget.DEFAULT_LANDSCAPE_WIDTH to GAUGE_LANDSCAPE_HEIGHT
                 }
-                Presentation.ICON, Presentation.EPHEMERAL -> if (isPortrait) {
+                Presentation.THRESHOLD, Presentation.ICON, Presentation.EPHEMERAL -> if (isPortrait) {
                     ICON_PORTRAIT_WIDTH to ICON_PORTRAIT_HEIGHT
                 } else {
                     ICON_LANDSCAPE_WIDTH to ICON_LANDSCAPE_HEIGHT
@@ -461,6 +470,11 @@ internal object HudLayoutCodec {
                     .putOpt("valueColorArgb", w.valueColorArgb)
                     .put("valueOpacity", w.valueOpacity.toDouble())
                     .put("invertBoolean", w.invertBoolean)
+                    .put("thresholdMode", w.thresholdMode.id)
+                    .put("thresholdComparator", w.thresholdComparator.id)
+                    .put("thresholdVisual", w.thresholdVisual.id)
+                    .put("thresholdValue", w.thresholdValue)
+                    .putOpt("lowColorArgb", w.lowColorArgb)
                     .put("gaugeStyle", w.gaugeStyle.id)
                     .put("barStyle", w.barStyle.id)
                     .putOpt("onColorArgb", w.onColorArgb)
@@ -491,6 +505,15 @@ internal object HudLayoutCodec {
             valueColorArgb = optNullableInt(o, "valueColorArgb"),
             valueOpacity = o.optDouble("valueOpacity", 1.0).toFloat(),
             invertBoolean = o.optBoolean("invertBoolean", false),
+            thresholdMode = ThresholdMode.fromIdOrName(o.optString("thresholdMode", ThresholdMode.TERNARY.id)),
+            thresholdComparator = ThresholdComparator.fromIdOrName(
+                o.optString("thresholdComparator", ThresholdComparator.GREATER.id),
+            ),
+            thresholdVisual = ThresholdVisualStyle.fromIdOrName(
+                o.optString("thresholdVisual", ThresholdVisualStyle.AUTO.id),
+            ),
+            thresholdValue = o.optDouble("thresholdValue", 0.0),
+            lowColorArgb = optNullableInt(o, "lowColorArgb"),
             gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
             onColorArgb = optNullableInt(o, "onColorArgb"),

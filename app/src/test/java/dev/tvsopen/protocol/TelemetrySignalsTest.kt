@@ -233,14 +233,26 @@ class TelemetrySignalsTest {
     @Test
     fun `presentations follow the signal kind`() {
         assertEquals(
-            setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR),
+            setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR, Presentation.THRESHOLD),
             signal("u368.10.speed").presentations,
+        )
+        assertEquals(
+            setOf(Presentation.VALUE, Presentation.THRESHOLD),
+            signal("u368.10.odometer").presentations,
         )
         assertEquals(
             setOf(Presentation.VALUE, Presentation.ICON, Presentation.EPHEMERAL),
             signal("u368.11.neutral").presentations,
         )
-        assertEquals(setOf(Presentation.VALUE), signal("u368.11.ride_mode").presentations)
+        assertEquals(
+            setOf(Presentation.VALUE, Presentation.THRESHOLD),
+            signal("u368.11.ride_mode").presentations,
+        )
+        assertEquals(
+            setOf(Presentation.VALUE, Presentation.THRESHOLD),
+            signal("u368.11.shift_indication").presentations,
+        )
+        assertEquals(setOf(Presentation.VALUE), signal("u368.16.lap_time").presentations)
         for (id in RoninU368Signals.presetSignalIds) assertNotNull(id, catalog.signal(id))
     }
 }

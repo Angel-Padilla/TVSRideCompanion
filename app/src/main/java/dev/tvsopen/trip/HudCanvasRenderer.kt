@@ -43,6 +43,7 @@ class HudCanvasRenderer {
     private val iconScratchPath = Path()
     private val gaugeRenderer = HudGaugeRenderer()
     private val barRenderer = HudBarRenderer()
+    private val thresholdRenderer = HudThresholdRenderer()
 
     private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -102,7 +103,7 @@ class HudCanvasRenderer {
             val showLostMark = frame.layout.showLostFrameWarning &&
                 frame.timeline?.isHeldAcrossLossAt(signal, frame.journalTimeUs) == true
             val reading = HudValueFormatter.format(signal, raw, invertBoolean = widget.invertBoolean)
-            drawWidget(canvas, viewport, widget, signal, reading, alpha, showLostMark)
+            drawWidget(canvas, viewport, widget, signal, raw, reading, alpha, showLostMark)
         }
     }
 
@@ -131,6 +132,7 @@ class HudCanvasRenderer {
         viewport: VideoViewport,
         widget: HudWidget,
         signal: SignalDef,
+        raw: Long?,
         reading: FormattedHudReading,
         alpha: Int,
         showLostFrameMark: Boolean,
@@ -161,6 +163,7 @@ class HudCanvasRenderer {
             Presentation.VALUE -> drawValueCard(canvas, w, h, reading, textStyle)
             Presentation.GAUGE -> gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle, textStyle)
             Presentation.BAR -> barRenderer.draw(canvas, w, h, reading, widget.barStyle, textStyle)
+            Presentation.THRESHOLD -> thresholdRenderer.draw(canvas, w, h, signal, raw, widget)
             Presentation.ICON -> drawBooleanIconCard(
                 canvas = canvas,
                 w = w,
