@@ -57,6 +57,12 @@ data class HudWidget(
     val lowColorArgb: Int? = null,
     val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
     val barStyle: BarStyle = BarStyle.CONTINUOUS,
+    val miniMapStyle: MiniMapStyle = MiniMapStyle.VECTOR,
+    val miniMapCamera: MiniMapCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
+    val miniMapZoom: MiniMapZoom = MiniMapZoom.MEDIUM,
+    val miniMapTrailColor: MiniMapTrailColor = MiniMapTrailColor.SPEED_HEATMAP,
+    val miniMapShowAhead: Boolean = true,
+    val miniMapDarkTiles: Boolean = true,
     val onColorArgb: Int? = null,
     val offColorArgb: Int? = null,
     val layerOrder: Int = 0,
@@ -224,12 +230,17 @@ data class HudLayout(
         private const val ICON_LANDSCAPE_HEIGHT = 0.18f
         private const val ICON_PORTRAIT_WIDTH = 0.22f
         private const val ICON_PORTRAIT_HEIGHT = 0.11f
+        private const val MINIMAP_LANDSCAPE_WIDTH = 0.26f
+        private const val MINIMAP_LANDSCAPE_HEIGHT = 0.44f
+        private const val MINIMAP_PORTRAIT_WIDTH = 0.46f
+        private const val MINIMAP_PORTRAIT_HEIGHT = 0.26f
         private const val SHIFT_INDICATION_ID = "u368.11.shift_indication"
         private const val ID_RADIX = 36
         private const val ID_LENGTH = 6
         private const val WIDGET_ID_BOUND = 2_176_782_336L
 
         fun defaultPresentation(signal: SignalDef): Presentation = when {
+            Presentation.MINIMAP in signal.presentations -> Presentation.MINIMAP
             signal.kind == SignalKind.FLAG -> Presentation.ICON
             signal.id == SHIFT_INDICATION_ID && Presentation.THRESHOLD in signal.presentations ->
                 Presentation.THRESHOLD
@@ -238,6 +249,11 @@ data class HudLayout(
 
         private fun defaultSizeFor(presentation: Presentation, isPortrait: Boolean): Pair<Float, Float> =
             when (presentation) {
+                Presentation.MINIMAP -> if (isPortrait) {
+                    MINIMAP_PORTRAIT_WIDTH to MINIMAP_PORTRAIT_HEIGHT
+                } else {
+                    MINIMAP_LANDSCAPE_WIDTH to MINIMAP_LANDSCAPE_HEIGHT
+                }
                 Presentation.GAUGE -> if (isPortrait) {
                     HudWidget.DEFAULT_PORTRAIT_WIDTH to GAUGE_PORTRAIT_HEIGHT
                 } else {
@@ -477,6 +493,12 @@ internal object HudLayoutCodec {
                     .putOpt("lowColorArgb", w.lowColorArgb)
                     .put("gaugeStyle", w.gaugeStyle.id)
                     .put("barStyle", w.barStyle.id)
+                    .put("miniMapStyle", w.miniMapStyle.id)
+                    .put("miniMapCamera", w.miniMapCamera.id)
+                    .put("miniMapZoom", w.miniMapZoom.id)
+                    .put("miniMapTrailColor", w.miniMapTrailColor.id)
+                    .put("miniMapShowAhead", w.miniMapShowAhead)
+                    .put("miniMapDarkTiles", w.miniMapDarkTiles)
                     .putOpt("onColorArgb", w.onColorArgb)
                     .putOpt("offColorArgb", w.offColorArgb)
                     .put("layerOrder", w.layerOrder)
@@ -516,6 +538,16 @@ internal object HudLayoutCodec {
             lowColorArgb = optNullableInt(o, "lowColorArgb"),
             gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
+            miniMapStyle = MiniMapStyle.fromIdOrName(o.optString("miniMapStyle", MiniMapStyle.VECTOR.id)),
+            miniMapCamera = MiniMapCameraMode.fromIdOrName(
+                o.optString("miniMapCamera", MiniMapCameraMode.FOLLOW_HEADING_UP.id),
+            ),
+            miniMapZoom = MiniMapZoom.fromIdOrName(o.optString("miniMapZoom", MiniMapZoom.MEDIUM.id)),
+            miniMapTrailColor = MiniMapTrailColor.fromIdOrName(
+                o.optString("miniMapTrailColor", MiniMapTrailColor.SPEED_HEATMAP.id),
+            ),
+            miniMapShowAhead = o.optBoolean("miniMapShowAhead", true),
+            miniMapDarkTiles = o.optBoolean("miniMapDarkTiles", true),
             onColorArgb = optNullableInt(o, "onColorArgb"),
             offColorArgb = optNullableInt(o, "offColorArgb"),
             layerOrder = o.optInt("layerOrder", i),

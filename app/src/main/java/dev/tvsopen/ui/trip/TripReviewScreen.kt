@@ -1,6 +1,8 @@
 package dev.tvsopen.ui.trip
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -71,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.tvsopen.nav.maps.OsmTileStore
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.DataframeFormat
 import dev.tvsopen.trip.ExportMode
@@ -904,7 +908,14 @@ private fun VideoEditorStage(
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val renderer = remember { HudCanvasRenderer() }
+    var tileGeneration by remember { mutableIntStateOf(0) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val renderer = remember(ctx) {
+        HudCanvasRenderer(
+            tileStore = OsmTileStore.shared(ctx),
+            onTileLoaded = { mainHandler.post { tileGeneration++ } },
+        )
+    }
     val textureView = remember(ctx) { TextureView(ctx) }
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -952,16 +963,18 @@ private fun VideoEditorStage(
             )
         }
         Canvas(Modifier.fillMaxSize()) {
-            renderer.renderInViewport(
-                canvas = drawContext.canvas.nativeCanvas,
-                viewport = viewport,
-                frame = HudFrame(
-                    catalog = state.catalog,
-                    layout = state.layout,
-                    timeline = state.timeline,
-                    journalTimeUs = state.currentJournalUs,
-                ),
-            )
+            if (tileGeneration >= 0) {
+                renderer.renderInViewport(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    viewport = viewport,
+                    frame = HudFrame(
+                        catalog = state.catalog,
+                        layout = state.layout,
+                        timeline = state.timeline,
+                        journalTimeUs = state.currentJournalUs,
+                    ),
+                )
+            }
             if (showSelectionOverlay) {
                 state.selectedWidget?.let { selected ->
                     drawSelectionOverlay(viewport, selected, selectionColor, handleFill)

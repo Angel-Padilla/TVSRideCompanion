@@ -90,7 +90,7 @@ enum class SignalStatus {
 }
 
 /** Ways a HUD element can draw one signal. */
-enum class Presentation { VALUE, GAUGE, BAR, THRESHOLD, ICON, EPHEMERAL }
+enum class Presentation { VALUE, GAUGE, BAR, THRESHOLD, ICON, EPHEMERAL, MINIMAP }
 
 /**
  * One vehicle telemetry field the HUD can show.
@@ -115,6 +115,8 @@ data class SignalDef(
     val gauge: ClosedFloatingPointRange<Double>? = null,
     /** Names for codes whose meaning the vendor parser spells out. */
     val codeLabels: Map<Long, String> = emptyMap(),
+    /** Optional explicit presentation set for non-frame virtual widgets such as the GPS mini-map. */
+    val presentationOverride: Set<Presentation>? = null,
     /** A sample older than this is treated as missing. */
     val freshnessMillis: Long = DEFAULT_FRESHNESS_MILLIS,
 ) {
@@ -125,7 +127,7 @@ data class SignalDef(
     }
 
     val presentations: Set<Presentation>
-        get() = when {
+        get() = presentationOverride ?: when {
             kind == SignalKind.FLAG -> setOf(Presentation.VALUE, Presentation.ICON, Presentation.EPHEMERAL)
             kind == SignalKind.NUMBER && gauge != null ->
                 setOf(Presentation.VALUE, Presentation.GAUGE, Presentation.BAR, Presentation.THRESHOLD)

@@ -27,6 +27,18 @@ class TripGpsTest {
     }
 
     @Test
+    fun `gpsMiniMap signal resolves without BLE catalog and exposes dedicated minimap presentation`() {
+        val miniMap = PhoneGpsSignals.gpsMiniMap
+        assertEquals("gps.minimap", miniMap.id)
+        assertEquals("GPS mini-map", miniMap.label)
+        assertEquals(PhoneGpsSignals.GPS_FRAME_ID, miniMap.frameId)
+        assertEquals(setOf(Presentation.MINIMAP), miniMap.presentations)
+        assertTrue(PhoneGpsSignals.isGpsSignal(miniMap.id))
+        assertEquals(miniMap, PhoneGpsSignals.resolveSignal(RoninU368Signals.catalog, "gps.minimap"))
+        assertEquals(miniMap, PhoneGpsSignals.resolveSignal(null, "gps.minimap"))
+    }
+
+    @Test
     fun `resolver prefers Doppler speed clamps parked jitter and rejects stale or wildly inaccurate fixes`() {
         val resolver = GpsSpeedResolver(minMonoNanos = 1_000_000_000L)
 

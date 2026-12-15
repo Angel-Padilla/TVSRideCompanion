@@ -73,6 +73,10 @@ import dev.tvsopen.trip.HudCanvasRenderer
 import dev.tvsopen.trip.HudColorSwatch
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
+import dev.tvsopen.trip.MiniMapCameraMode
+import dev.tvsopen.trip.MiniMapStyle
+import dev.tvsopen.trip.MiniMapTrailColor
+import dev.tvsopen.trip.MiniMapZoom
 import dev.tvsopen.trip.MissingValueBehavior
 import dev.tvsopen.trip.PhoneGpsSignals
 import dev.tvsopen.trip.SyncReport
@@ -298,8 +302,137 @@ private fun PresentationDetailsSection(
         }
         Presentation.VALUE -> TextAndValueAppearanceSection(widget, onUpdate)
         Presentation.THRESHOLD -> ThresholdIndicatorSection(widget, signal, onUpdate)
+        Presentation.MINIMAP -> MiniMapOptionsSection(widget, onUpdate)
         Presentation.ICON -> BooleanColorSection(widget, signal, includeOffState = true, onUpdate = onUpdate)
         Presentation.EPHEMERAL -> BooleanColorSection(widget, signal, includeOffState = false, onUpdate = onUpdate)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MiniMapOptionsSection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Map style:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (style in MiniMapStyle.entries) {
+            FilterChip(
+                selected = widget.miniMapStyle == style,
+                onClick = { onUpdate { it.copy(miniMapStyle = style) } },
+                label = { Text(style.label) },
+            )
+        }
+    }
+    if (widget.miniMapStyle == MiniMapStyle.STREET_TILES) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Tiles:",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            FilterChip(
+                selected = widget.miniMapDarkTiles,
+                onClick = { onUpdate { it.copy(miniMapDarkTiles = true) } },
+                label = { Text("Dark HUD") },
+            )
+            FilterChip(
+                selected = !widget.miniMapDarkTiles,
+                onClick = { onUpdate { it.copy(miniMapDarkTiles = false) } },
+                label = { Text("Light OSM") },
+            )
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "View:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (cam in MiniMapCameraMode.entries) {
+            FilterChip(
+                selected = widget.miniMapCamera == cam,
+                onClick = { onUpdate { it.copy(miniMapCamera = cam) } },
+                label = { Text(cam.label) },
+            )
+        }
+    }
+    if (widget.miniMapCamera.isFollow) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Zoom:",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            for (zoom in MiniMapZoom.entries) {
+                FilterChip(
+                    selected = widget.miniMapZoom == zoom,
+                    onClick = { onUpdate { it.copy(miniMapZoom = zoom) } },
+                    label = { Text(zoom.label) },
+                )
+            }
+        }
+    }
+    MiniMapTrailAndAheadSection(widget, onUpdate)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MiniMapTrailAndAheadSection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Trail:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (trail in MiniMapTrailColor.entries) {
+            FilterChip(
+                selected = widget.miniMapTrailColor == trail,
+                onClick = { onUpdate { it.copy(miniMapTrailColor = trail) } },
+                label = { Text(trail.label) },
+            )
+        }
+    }
+    if (widget.miniMapTrailColor == MiniMapTrailColor.SOLID) {
+        ColorSwatchRow(
+            title = "Trail color:",
+            autoArgb = HudCanvasRenderer.COLOR_PRIMARY_ACCENT,
+            selectedArgb = widget.onColorArgb,
+            swatches = HudBooleanIcons.onColorPalette,
+            onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
+        )
+    }
+    Surface(
+        onClick = { onUpdate { it.copy(miniMapShowAhead = !widget.miniMapShowAhead) } },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(MINIMAP_SHOW_AHEAD_TAG),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Show upcoming path", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Preview approaching corners from the recorded GPS route ahead",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AppSwitch(checked = widget.miniMapShowAhead, onCheckedChange = null)
+        }
     }
 }
 
@@ -785,6 +918,7 @@ private fun presentationLabel(p: Presentation): String = when (p) {
     Presentation.GAUGE -> "Gauge"
     Presentation.BAR -> "Bar"
     Presentation.THRESHOLD -> "Indicator"
+    Presentation.MINIMAP -> "Mini-map"
     Presentation.ICON -> "Icon"
     Presentation.EPHEMERAL -> "Ephemeral"
 }
@@ -859,6 +993,7 @@ internal const val ICON_OFF_OPACITY_SLIDER_TAG = "element_icon_off_opacity_slide
 internal const val TEXT_OPACITY_SLIDER_TAG = "element_text_opacity_slider"
 internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
+internal const val MINIMAP_SHOW_AHEAD_TAG = "element_minimap_show_ahead_switch"
 
 internal fun filterCatalogSignals(
     catalog: SignalCatalog?,
@@ -884,10 +1019,12 @@ private fun matchesAllTokens(signal: SignalDef, tokens: List<String>): Boolean {
     val frameLabel = PhoneGpsSignals.frameLabel(signal.frameId).lowercase(Locale.ROOT)
     val compactFrame = frameLabel.replace(" ", "")
     val kindAlias = if (signal.kind == SignalKind.FLAG) "flag boolean telltale icon" else signal.kind.name
-    val sourceAlias = if (signal.frameId == PhoneGpsSignals.GPS_FRAME_ID) {
-        "gps gnss satellite real ground phone"
-    } else {
-        ""
+    val sourceAlias = when {
+        signal.id == PhoneGpsSignals.GPS_MINIMAP_ID ->
+            "gps gnss map minimap track radar route osm street phone"
+        signal.frameId == PhoneGpsSignals.GPS_FRAME_ID ->
+            "gps gnss satellite real ground phone"
+        else -> ""
     }
     val haystack = buildString {
         append(signal.label.lowercase(Locale.ROOT)).append(' ')
@@ -1266,6 +1403,8 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
     val presentationText = when (widget.presentation) {
         Presentation.GAUGE -> "Gauge (${widget.gaugeStyle.label})"
         Presentation.BAR -> "Bar (${widget.barStyle.label})"
+        Presentation.MINIMAP ->
+            "Mini-map (${widget.miniMapStyle.label} · ${widget.miniMapCamera.label})"
         Presentation.THRESHOLD -> {
             val refText = formatThresholdNumber(widget.thresholdValue)
             val modeText = if (widget.thresholdMode == ThresholdMode.TERNARY) {

@@ -144,6 +144,8 @@ internal fun visibleReadingSignature(
                 } ?: 0L
                 (permille shl 1) or lostBit
             }
+            widget.presentation == Presentation.MINIMAP ->
+                timeline?.gpsTrack?.poseSignatureAt(journalTimeUs)?.let { sig -> (sig shl 1) or lostBit }
             else -> timeline?.rawAt(signal, journalTimeUs)?.let { raw -> (raw shl 1) or lostBit }
         }
     }

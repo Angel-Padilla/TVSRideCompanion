@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dev.tvsopen.log.Log
 import dev.tvsopen.protocol.ByteRead
+import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
@@ -34,6 +35,7 @@ object PhoneGpsSignals {
     const val GPS_FRAME_ID = 0x100
     const val GPS_FRAME_LABEL = "Phone GPS"
     const val GPS_SPEED_ID = "gps.speed"
+    const val GPS_MINIMAP_ID = "gps.minimap"
 
     /** ~3.5 periods of 1 Hz GNSS fixes before marking a held reading as overdue. */
     const val GPS_FRESHNESS_MILLIS = 3_500L
@@ -57,9 +59,23 @@ object PhoneGpsSignals {
         freshnessMillis = GPS_FRESHNESS_MILLIS,
     )
 
-    val signals: List<SignalDef> = listOf(gpsSpeed)
+    /**
+     * Synchronized HUD mini-map overlay supporting both offline vector track/radar
+     * rendering and OpenStreetMap street tiles.
+     */
+    val gpsMiniMap: SignalDef = SignalDef(
+        id = GPS_MINIMAP_ID,
+        frameId = GPS_FRAME_ID,
+        label = "GPS mini-map",
+        read = ByteRead.Unsigned(DUMMY_READ_OFFSET, DUMMY_READ_LEN),
+        kind = SignalKind.NUMBER,
+        presentationOverride = setOf(Presentation.MINIMAP),
+        freshnessMillis = GPS_FRESHNESS_MILLIS,
+    )
 
-    fun isGpsSignal(signalId: String): Boolean = signalId == GPS_SPEED_ID
+    val signals: List<SignalDef> = listOf(gpsSpeed, gpsMiniMap)
+
+    fun isGpsSignal(signalId: String): Boolean = signalId == GPS_SPEED_ID || signalId == GPS_MINIMAP_ID
 
     fun signal(signalId: String): SignalDef? = signals.firstOrNull { it.id == signalId }
 

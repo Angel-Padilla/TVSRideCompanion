@@ -35,6 +35,11 @@ import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.HudBooleanIcons
 import dev.tvsopen.trip.HudLayout
 import dev.tvsopen.trip.HudPresets
+import dev.tvsopen.trip.MiniMapCameraMode
+import dev.tvsopen.trip.MiniMapStyle
+import dev.tvsopen.trip.MiniMapTrailColor
+import dev.tvsopen.trip.MiniMapZoom
+import dev.tvsopen.trip.PhoneGpsSignals
 import dev.tvsopen.trip.ThresholdComparator
 import dev.tvsopen.trip.ThresholdMode
 import dev.tvsopen.trip.TripManifest
@@ -174,10 +179,16 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertIsDisplayed()
 
-        // Selecting the Phone GPS chip isolates phone GNSS signals.
-        composeRule.onNodeWithText("Phone GPS").performClick()
+        // Selecting the Phone GPS filter chip isolates phone GNSS signals.
+        composeRule.onAllNodesWithText("Phone GPS")[0].performClick()
         composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
+        composeRule.onNodeWithText("GPS mini-map").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertDoesNotExist()
+
+        // Searching "minimap" narrows directly to the GPS mini-map element.
+        composeRule.onNodeWithTag(ADD_ELEMENT_SEARCH_TAG).performTextInput("minimap")
+        composeRule.onNodeWithText("GPS mini-map").assertIsDisplayed()
+        composeRule.onNodeWithText("GPS speed").assertDoesNotExist()
     }
 
     @Test
@@ -312,6 +323,43 @@ class TripReviewDrawerTest {
         assertEquals(60.0, speedInd.thresholdValue, 1e-6)
         assertEquals(HudBooleanIcons.COLOR_ON_VIOLET, speedInd.onColorArgb)
         assertEquals(0f, speedInd.iconOffOpacity, 1e-6f)
+    }
+
+    @Test
+    fun miniMapControlsConfigureStyleTilesCameraZoomTrailAndUpcomingPath() {
+        var latestLayout: HudLayout? = null
+        val catalog = RoninU368Signals.catalog
+        val initialLayout = HudLayout()
+            .applyPreset(HudPresets.starter(catalog, isPortrait = false))
+            .addWidget(PhoneGpsSignals.gpsMiniMap, isPortrait = false, id = "map-w")
+
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(initialLayout = initialLayout) { latestLayout = it }
+            }
+        }
+
+        composeRule.onNodeWithTag(REVIEW_ELEMENTS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithText("Mini-map (Vector track · Follow (Heading-Up)) · Layer 4").assertIsDisplayed()
+        composeRule.onNodeWithTag("added_element_row_map-w").performClick()
+
+        composeRule.onNodeWithText("Street map").performScrollTo().performClick()
+        composeRule.onNodeWithText("Light OSM").performScrollTo().performClick()
+        composeRule.onNodeWithText("Close").performScrollTo().performClick()
+        composeRule.onNodeWithText("Full track").performScrollTo().performClick()
+        composeRule.onNodeWithText("Solid color").performScrollTo().performClick()
+        composeRule.onNodeWithText("Cyan").performScrollTo().performClick()
+        composeRule.onNodeWithTag(MINIMAP_SHOW_AHEAD_TAG).performScrollTo().performClick()
+
+        val updatedMap = requireNotNull(latestLayout?.widget("map-w"))
+        assertEquals(Presentation.MINIMAP, updatedMap.presentation)
+        assertEquals(MiniMapStyle.STREET_TILES, updatedMap.miniMapStyle)
+        assertFalse(updatedMap.miniMapDarkTiles)
+        assertEquals(MiniMapZoom.CLOSE, updatedMap.miniMapZoom)
+        assertEquals(MiniMapCameraMode.FULL_TRACK, updatedMap.miniMapCamera)
+        assertEquals(MiniMapTrailColor.SOLID, updatedMap.miniMapTrailColor)
+        assertEquals(HudBooleanIcons.COLOR_ON_CYAN, updatedMap.onColorArgb)
+        assertFalse(updatedMap.miniMapShowAhead)
     }
 }
 

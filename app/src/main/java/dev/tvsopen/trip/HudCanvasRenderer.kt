@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import dev.tvsopen.nav.maps.OsmTileStore
 import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
@@ -37,13 +38,17 @@ data class HudTextStyle(
  * Single-threaded per instance (reuses [Paint], [RectF], [Path], and style
  * sub-renderers to avoid per-frame allocations during playback and encoding).
  */
-class HudCanvasRenderer {
+class HudCanvasRenderer(
+    tileStore: OsmTileStore? = null,
+    onTileLoaded: (() -> Unit)? = null,
+) {
     private val cardRect = RectF()
     private val iconRect = RectF()
     private val iconScratchPath = Path()
     private val gaugeRenderer = HudGaugeRenderer()
     private val barRenderer = HudBarRenderer()
     private val thresholdRenderer = HudThresholdRenderer()
+    private val miniMapRenderer = HudMiniMapRenderer(tileStore = tileStore, onTileLoaded = onTileLoaded)
 
     private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -99,9 +104,9 @@ class HudCanvasRenderer {
         val alpha = resolveWidgetAlpha(widget, signal, raw, frame)
         if (alpha > 0) {
             val showLostMark = frame.layout.showLostFrameWarning &&
-                frame.timeline?.isHeldAcrossLossAt(signal, frame.journalTimeUs) == true
+                isLostHoldForWidget(frame.timeline, signal, widget.presentation, frame.journalTimeUs)
             val reading = HudValueFormatter.format(signal, raw, invertBoolean = widget.invertBoolean)
-            drawWidget(canvas, viewport, widget, signal, raw, reading, alpha, showLostMark)
+            drawWidget(canvas, viewport, frame, widget, signal, raw, reading, alpha, showLostMark)
         }
     }
 
@@ -112,6 +117,11 @@ class HudCanvasRenderer {
         frame: HudFrame,
     ): Int {
         val baseOpacity = widget.opacity.coerceIn(0f, 1f)
+        val missingData = if (widget.presentation == Presentation.MINIMAP) {
+            frame.timeline?.gpsTrack?.poseAt(frame.journalTimeUs) == null
+        } else {
+            raw == null
+        }
         return when {
             widget.presentation == Presentation.EPHEMERAL -> {
                 val ephemeral = frame.timeline
@@ -119,7 +129,7 @@ class HudCanvasRenderer {
                     ?: 0f
                 (baseOpacity * ephemeral * FULL_ALPHA).roundToInt()
             }
-            raw == null && widget.whenMissing == MissingValueBehavior.HIDE -> 0
+            missingData && widget.whenMissing == MissingValueBehavior.HIDE -> 0
             else -> (baseOpacity * FULL_ALPHA).roundToInt()
         }
     }
@@ -128,6 +138,7 @@ class HudCanvasRenderer {
     private fun drawWidget(
         canvas: Canvas,
         viewport: VideoViewport,
+        frame: HudFrame,
         widget: HudWidget,
         signal: SignalDef,
         raw: Long?,
@@ -162,6 +173,15 @@ class HudCanvasRenderer {
             Presentation.GAUGE -> gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle, textStyle)
             Presentation.BAR -> barRenderer.draw(canvas, w, h, reading, widget.barStyle, textStyle)
             Presentation.THRESHOLD -> thresholdRenderer.draw(canvas, w, h, signal, raw, widget)
+            Presentation.MINIMAP -> miniMapRenderer.draw(
+                canvas = canvas,
+                w = w,
+                h = h,
+                track = frame.timeline?.gpsTrack,
+                journalTimeUs = frame.journalTimeUs,
+                widget = widget,
+                textStyle = textStyle,
+            )
             Presentation.ICON -> drawBooleanIconCard(
                 canvas = canvas,
                 w = w,
@@ -375,5 +395,16 @@ class HudCanvasRenderer {
 
         private fun withAlpha(argb: Int, alpha: Int): Int =
             (alpha.coerceIn(0, FULL_ALPHA) shl ALPHA_SHIFT) or (argb and RGB_MASK)
+
+        private fun isLostHoldForWidget(
+            timeline: TripTimeline?,
+            signal: SignalDef,
+            presentation: Presentation,
+            journalTimeUs: Long,
+        ): Boolean = if (presentation == Presentation.MINIMAP) {
+            timeline?.isHeldAcrossLossAt(PhoneGpsSignals.gpsSpeed, journalTimeUs) == true
+        } else {
+            timeline?.isHeldAcrossLossAt(signal, journalTimeUs) == true
+        }
     }
 }

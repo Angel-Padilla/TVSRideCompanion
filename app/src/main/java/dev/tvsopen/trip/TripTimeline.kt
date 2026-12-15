@@ -27,6 +27,10 @@ class TripTimeline private constructor(
 ) {
     /** Synchronized phone GNSS fixes recorded in this trip's journal. */
     val gpsRecords: List<GpsRecord> get() = counts.gpsRecords
+
+    /** Projected and heading-stabilized GPS polyline for 30/60 fps mini-map rendering. */
+    val gpsTrack: TripGpsTrack get() = counts.gpsTrack
+
     /** Last journal time, the [EndRecord] when present. */
     val endUs: Long get() = counts.endUs
 
@@ -37,7 +41,8 @@ class TripTimeline private constructor(
     val droppedFrames: Int get() = counts.dropped
 
     /** Samples recorded for [signalId]; zero for a field this clip never received. */
-    fun sampleCount(signalId: String): Int = series[signalId]?.size ?: 0
+    fun sampleCount(signalId: String): Int =
+        if (signalId == PhoneGpsSignals.GPS_MINIMAP_ID) gpsRecords.size else series[signalId]?.size ?: 0
 
     fun hasSamples(signalId: String): Boolean = sampleCount(signalId) > 0
 
@@ -167,6 +172,7 @@ class TripTimeline private constructor(
         val rejected: Int,
         val dropped: Int,
         val gpsRecords: List<GpsRecord>,
+        val gpsTrack: TripGpsTrack,
     )
 
     companion object {
@@ -224,6 +230,7 @@ class TripTimeline private constructor(
                     rejected = rejected,
                     dropped = dropped,
                     gpsRecords = gpsFixes,
+                    gpsTrack = TripGpsTrack.build(gpsFixes),
                 ),
             )
         }
