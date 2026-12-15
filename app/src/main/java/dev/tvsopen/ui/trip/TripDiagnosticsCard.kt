@@ -55,7 +55,7 @@ internal fun LiveRecordingOverlay(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         border = BorderStroke(if (healthy) 1.dp else 2.dp, borderColor),
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -242,7 +242,7 @@ private fun ExpandedFrameInspector(
 private const val STATIC_STREAK_ALERT = 10L
 
 @Composable
-private fun healthDotColor(health: TelemetryHealth, hasPastFailure: Boolean): Color = when (health) {
+internal fun healthDotColor(health: TelemetryHealth, hasPastFailure: Boolean): Color = when (health) {
     TelemetryHealth.RECEIVING -> LocalTilePalette.current.connected
     TelemetryHealth.DISCONNECTED ->
         if (hasPastFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
