@@ -47,6 +47,8 @@ class TripStoreTest {
             ),
             video = VideoInfo(1920, 1080, 90, 12_345_678, hasAudio = true, firstVideoSampleUs = 0),
             rideSummaryId = "1797000000000",
+            telemetryFrames = 0,
+            telemetryDiagnostic = "subscribed, 0 BLE notifications received from bike",
             error = "note",
         )
         assertEquals(m, TripManifestCodec.decode(TripManifestCodec.encode(m)))

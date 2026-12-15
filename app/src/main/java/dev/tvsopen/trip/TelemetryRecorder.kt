@@ -48,6 +48,8 @@ data class RecordingSummary(
     val endUs: Long,
     /** Set when the journal could not be written, e.g. on low storage. */
     val error: IOException?,
+    /** Per-frame-family (`dataId`, e.g. `0x10`, `0x18`) counts written to the journal. */
+    val familyCounts: Map<Int, Int> = emptyMap(),
 )
 
 /**
@@ -72,9 +74,20 @@ class TelemetryRecorder(
     private val lock = Any()
 
     // Guarded by lock.
+    private var queuedFrames = 0
+    private val queuedFamilies = LinkedHashMap<Int, Int>()
     private var pendingDrops = 0
     private var totalDrops = 0
     private var stopped = false
+
+    /** Accepted telemetry frames queued so far during this recording. */
+    val liveFramesQueued: Int get() = synchronized(lock) { queuedFrames }
+
+    /** Frames dropped to buffer overflow so far during this recording. */
+    val liveFramesDropped: Int get() = synchronized(lock) { totalDrops }
+
+    /** Snapshot of accepted frame counts per `dataId` queued so far during this recording. */
+    val liveFamilyCounts: Map<Int, Int> get() = synchronized(lock) { LinkedHashMap(queuedFamilies) }
 
     // Written before the channel closes, read by the writer after its loop ends.
     @Volatile private var endUs = 0L
@@ -82,6 +95,8 @@ class TelemetryRecorder(
     @Volatile private var finalDrops = 0
 
     @Volatile private var framesWritten = 0
+
+    @Volatile private var writtenFamilies: Map<Int, Int> = emptyMap()
 
     @Volatile private var error: IOException? = null
 
@@ -110,7 +125,13 @@ class TelemetryRecorder(
         finalDrops = drops
         channel.close()
         job.join()
-        return RecordingSummary(framesWritten, synchronized(lock) { totalDrops }, end, error)
+        return RecordingSummary(
+            framesWritten = framesWritten,
+            framesDropped = synchronized(lock) { totalDrops },
+            endUs = end,
+            error = error,
+            familyCounts = writtenFamilies,
+        )
     }
 
     /** Microseconds since journal start, or null for a stamp from before it. */
@@ -124,16 +145,20 @@ class TelemetryRecorder(
         if (!gapSent || channel.trySend(record).isFailure) {
             pendingDrops++
             totalDrops++
+        } else if (record is FrameRecord) {
+            queuedFrames++
+            record.dataIdOrNull()?.let { id -> queuedFamilies[id] = (queuedFamilies[id] ?: 0) + 1 }
         }
     }
 
     private suspend fun drain() {
         var sinceFlush = 0
         var lastFlush = clockNanos()
+        val families = LinkedHashMap<Int, Int>()
         try {
             for (record in channel) {
                 writer.append(record)
-                if (record is FrameRecord) framesWritten++
+                noteWritten(record, families)
                 val now = clockNanos()
                 if (++sinceFlush >= flushEvery || now - lastFlush >= FLUSH_INTERVAL_NANOS) {
                     writer.flush()
@@ -147,7 +172,16 @@ class TelemetryRecorder(
             error = e
             channel.cancel()
             runCatching { writer.close() }
+        } finally {
+            writtenFamilies = LinkedHashMap(families)
         }
+    }
+
+    private fun noteWritten(record: JournalRecord, families: MutableMap<Int, Int>) {
+        if (record !is FrameRecord) return
+        framesWritten++
+        val id = record.dataIdOrNull() ?: return
+        families[id] = (families[id] ?: 0) + 1
     }
 
     companion object {
@@ -156,5 +190,9 @@ class TelemetryRecorder(
         const val DEFAULT_FLUSH_EVERY = 32
         const val FLUSH_INTERVAL_NANOS = 1_000_000_000L
         private const val NANOS_PER_MICRO = 1_000L
+        private const val BYTE_MASK = 0xFF
+
+        private fun FrameRecord.dataIdOrNull(): Int? =
+            if (bytes.size >= 2) bytes[1].toInt() and BYTE_MASK else null
     }
 }

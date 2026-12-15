@@ -33,6 +33,7 @@ import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.Field
 import dev.tvsopen.protocol.FrameCodec
+import dev.tvsopen.protocol.FrameInspector
 import dev.tvsopen.protocol.NtorqDriver
 import dev.tvsopen.protocol.ProtocolDriver
 import dev.tvsopen.protocol.VehicleModel
@@ -367,6 +368,11 @@ class RideService : android.app.Service() {
                         )
                     }
                 }
+                launch {
+                    transport.stageEvents.collect { ev ->
+                        Session.onGattStage(ev.stage, ev.detail)
+                    }
+                }
                 // …one decoding telemetry into the UI session, answering the
                 // cluster's handshake when it challenges…
                 launch {
@@ -379,11 +385,17 @@ class RideService : android.app.Service() {
                         } else {
                             val decoded = driver.decode(frame.bytes)
                             if (decoded != null) {
+                                Session.onFrameAccepted(decoded.dataId, frame.bytes.contentHashCode(), frame.atMillis)
                                 // Accepted frames only, stamped at receipt, for
                                 // a running trip recording (no-op otherwise).
                                 TelemetryTap.onFrame(frame.atElapsedNanos, frame.bytes)
                                 Session.onFrame(decoded)
                                 handleClusterButton(driver, decoded)
+                            } else {
+                                Session.onFrameRejected(
+                                    FrameInspector.inspectRejected(driver, frame.bytes),
+                                    frame.atMillis,
+                                )
                             }
                         }
                     }

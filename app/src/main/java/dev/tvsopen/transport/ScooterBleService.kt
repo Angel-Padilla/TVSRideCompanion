@@ -26,6 +26,7 @@ import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.FrameWriter
 import dev.tvsopen.protocol.Gatt
 import dev.tvsopen.protocol.GattConfig
+import dev.tvsopen.session.GattStage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -97,6 +98,14 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
     private val _frames = MutableSharedFlow<BleFrame>(replay = 0, extraBufferCapacity = 256)
     override val frames: SharedFlow<BleFrame> = _frames.asSharedFlow()
+
+    private val _stageEvents = MutableSharedFlow<TransportStageEvent>(replay = 1, extraBufferCapacity = 16).apply {
+        tryEmit(TransportStageEvent(GattStage.DISCONNECTED))
+    }
+    override val stageEvents: SharedFlow<TransportStageEvent> = _stageEvents.asSharedFlow()
+
+    @Volatile
+    private var cccdFailure: String? = null
 
     /**
      * The connected model's on-air transform. Applied here and nowhere else:
@@ -193,6 +202,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             return false
         }
         _state.value = ConnectionState.CONNECTING
+        emitStage(GattStage.CONNECTING)
         discoveryAttempts = 0
 
         try {
@@ -205,6 +215,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             writeChar = null
             subscribing = false
             discoveryStarted = false
+            emitStage(GattStage.DISCONNECTED, "Bluetooth permission refused")
             _state.value = ConnectionState.DISCONNECTED
             return false
         }
@@ -215,6 +226,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             writeChar = null
             subscribing = false
             discoveryStarted = false
+            emitStage(GattStage.DISCONNECTED, "GATT client unavailable")
             _state.value = ConnectionState.DISCONNECTED
             return false
         }
@@ -232,6 +244,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             writeChar = null
             subscribing = false
         }
+        emitStage(GattStage.DISCONNECTED)
         _state.value = ConnectionState.DISCONNECTED
     }
 
@@ -277,7 +290,12 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
      */
     private fun failLink(g: BluetoothGatt) {
         closeGatt(g)
+        emitStage(GattStage.DISCONNECTED)
         _state.value = ConnectionState.DISCONNECTED
+    }
+
+    private fun emitStage(stage: GattStage, detail: String? = null) {
+        _stageEvents.tryEmit(TransportStageEvent(stage, detail))
     }
 
     /** Service discovery or the notification subscription is still running. */
@@ -461,6 +479,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                     }
                     Log.i(TAG, "GATT connected (status=$status)")
                     mainHandler.removeCallbacks(connectTimeout)
+                    emitStage(GattStage.GATT_CONNECTED, "awaiting MTU / discovery")
                     _state.value = ConnectionState.CONNECTED
                     try {
                         // Discovery must NOT be issued while the MTU exchange is
@@ -485,6 +504,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     Log.w(TAG, "GATT disconnected (status=$status)")
+                    emitStage(GattStage.DISCONNECTED)
                     _state.value = ConnectionState.DISCONNECTED
                     // Must release the client here, not just clear the
                     // characteristic: `connect()` bails out while `gatt` is
@@ -519,6 +539,14 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                 // is not there. Fail the link instead of sitting CONNECTED
                 // with no write characteristic forever.
                 Log.w(TAG, "no verified SmartXonnect service on ${g.device.address}")
+                val seen = g.services.orEmpty()
+                    .take(MAX_REPORTED_SERVICES)
+                    .joinToString(", ") { shortUuid(it.uuid) }
+                    .ifEmpty { "none" }
+                emitStage(
+                    GattStage.SERVICE_MISSING,
+                    "service 5456534D / chars 5352+5354 missing (found: $seen)",
+                )
                 failLink(g)
                 return
             }
@@ -527,11 +555,13 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                 // Unreachable after resolveVerifiedService, but the compiler
                 // needs the check and an explicit refusal beats a crash.
                 Log.w(TAG, "write characteristic ${Gatt.WRITE} missing")
+                emitStage(GattStage.SERVICE_MISSING, "write char 5352 missing")
                 failLink(g)
                 return
             }
             subscribing = true
             writeChar = ch
+            emitStage(GattStage.SUBSCRIBING, "service ${shortUuid(svc.uuid)}")
             Log.i(
                 TAG,
                 "service ready (${svc.uuid}), write char props=0x${ch.properties.toString(16)}",
@@ -594,6 +624,10 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
                 return
             }
             Log.d(TAG, "descriptor write status=$status")
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "CCCD descriptor write failed (status=$status)")
+                cccdFailure = "CCCD write failed (GATT status=$status)"
+            }
             // One CCCD write at a time: firing the next while one is pending
             // makes the stack refuse it, so the queue advances here.
             writeNextCccd(g)
@@ -613,6 +647,12 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         if (next == null) {
             // Queue drained: notifications are on and app writes may start.
             subscribing = false
+            val failure = cccdFailure
+            if (failure != null) {
+                emitStage(GattStage.SUBSCRIBE_FAILED, failure)
+            } else {
+                emitStage(GattStage.SUBSCRIBED, "notify 5354 active")
+            }
             return
         }
         // The two writeDescriptor overloads differ in return type: the API-33 one
@@ -640,6 +680,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         }
         if (!ok) {
             Log.w(TAG, "CCCD write refused; continuing with the rest")
+            cccdFailure = "CCCD write refused by BLE stack"
             writeNextCccd(g)
         }
     }
@@ -668,6 +709,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
     private fun startDiscovery(g: BluetoothGatt) {
         if (g !== gatt || discoveryStarted) return
         discoveryStarted = true
+        emitStage(GattStage.DISCOVERING_SERVICES)
         mainHandler.removeCallbacks(discoveryFallback)
         if (!discoverServices(g)) {
             discoveryStarted = false
@@ -747,6 +789,7 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
     @SuppressLint("MissingPermission")
     private fun enableNotifications(g: BluetoothGatt, svc: android.bluetooth.BluetoothGattService) {
+        cccdFailure = null
         val pending = ArrayList<BluetoothGattDescriptor>()
         // DEVICE_INFO is the CCCD descriptor UUID, not a characteristic;
         // getCharacteristic() could never find it. Subscribe the notify char.
@@ -762,6 +805,11 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         }
         if (pending.isEmpty()) {
             subscribing = false
+            val props = svc.getCharacteristic(UUID.fromString(Gatt.READ))?.properties?.toString(HEX_RADIX) ?: "missing"
+            emitStage(
+                GattStage.SUBSCRIBE_FAILED,
+                "notify char 5354 has no notifiable CCCD (props=0x$props)",
+            )
             return
         }
         synchronized(cccdLock) {
@@ -797,5 +845,19 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         private const val WRITE_BUSY_BACKOFF_MS = 15L
 
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private const val MAX_REPORTED_SERVICES = 6
+        private const val HEX_RADIX = 16
+        private const val STANDARD_UUID_PREFIX = "0000"
+        private const val STANDARD_UUID_SUFFIX = "-0000-1000-8000-00805f9b34fb"
+        private const val SHORT_UUID_END = 8
+
+        private fun shortUuid(uuid: UUID): String {
+            val s = uuid.toString().lowercase()
+            return if (s.startsWith(STANDARD_UUID_PREFIX) && s.endsWith(STANDARD_UUID_SUFFIX)) {
+                s.substring(STANDARD_UUID_PREFIX.length, SHORT_UUID_END)
+            } else {
+                s.substring(0, SHORT_UUID_END)
+            }
+        }
     }
 }

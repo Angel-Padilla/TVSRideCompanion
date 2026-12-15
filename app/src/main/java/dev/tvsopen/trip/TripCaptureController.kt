@@ -29,6 +29,8 @@ import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.VehicleModel
+import dev.tvsopen.session.GattStage
+import dev.tvsopen.session.LinkDiagnosticsSnapshot
 import dev.tvsopen.session.Session
 import java.io.File
 import java.io.IOException
@@ -66,12 +68,17 @@ class TripCaptureController private constructor(private val app: Context) {
         val report: SyncReport,
         val framesRecorded: Int,
         val framesDropped: Int,
+        val telemetryDiagnostic: String? = null,
         val error: String?,
     )
 
     data class State(
         val phase: Phase = Phase.IDLE,
         val recordedNanos: Long = 0,
+        val clipFrames: Int = 0,
+        val clipDropped: Int = 0,
+        val clipFamilies: Map<Int, Int> = emptyMap(),
+        val clipRejectedStart: Long = 0L,
         val tripId: String? = null,
         val last: Result? = null,
         /** Camera or storage problem the rider should see. */
@@ -93,6 +100,7 @@ class TripCaptureController private constructor(private val app: Context) {
         val telemetry: TelemetryRecorder,
         val settings: TripVideoSettings,
         val requestNs: Long,
+        val rejectedAtStart: Long,
     ) {
         val sampler = StatusSampler()
         var startNs: Long? = null
@@ -187,7 +195,18 @@ class TripCaptureController private constructor(private val app: Context) {
         if (_liveState.value.phase != Phase.IDLE) return
         val chosen = _videoSettings.value
         stopBeforeRecord = false
-        _liveState.update { it.copy(phase = Phase.STARTING, recordedNanos = 0, error = null) }
+        val rejectedBase = Session.linkDiagnostics.value.rejectedCount
+        _liveState.update {
+            it.copy(
+                phase = Phase.STARTING,
+                recordedNanos = 0,
+                clipFrames = 0,
+                clipDropped = 0,
+                clipFamilies = emptyMap(),
+                clipRejectedStart = rejectedBase,
+                error = null,
+            )
+        }
         io.launch {
             val prepared = runCatching { prepare(model, audio, vehicleConnected, chosen) }
             withContext(Dispatchers.Main) {
@@ -421,7 +440,14 @@ class TripCaptureController private constructor(private val app: Context) {
             telemetry.stop(SystemClock.elapsedRealtimeNanos())
             throw IOException("another recording holds the telemetry tap")
         }
-        return Active(files, manifest, telemetry, settings, requestNs = SystemClock.elapsedRealtimeNanos())
+        return Active(
+            files = files,
+            manifest = manifest,
+            telemetry = telemetry,
+            settings = settings,
+            requestNs = SystemClock.elapsedRealtimeNanos(),
+            rejectedAtStart = Session.linkDiagnostics.value.rejectedCount,
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -480,7 +506,14 @@ class TripCaptureController private constructor(private val app: Context) {
             }
             is VideoRecordEvent.Status -> {
                 capture.sampler.offer(now, recorded)
-                _liveState.update { it.copy(recordedNanos = recorded) }
+                _liveState.update {
+                    it.copy(
+                        recordedNanos = recorded,
+                        clipFrames = capture.telemetry.liveFramesQueued,
+                        clipDropped = capture.telemetry.liveFramesDropped,
+                        clipFamilies = capture.telemetry.liveFamilyCounts,
+                    )
+                }
                 notifyElapsedSecond(capture, recorded)
             }
             is VideoRecordEvent.Finalize -> handleFinalize(capture, event, now)
@@ -529,11 +562,14 @@ class TripCaptureController private constructor(private val app: Context) {
             "no playable video".takeIf { video == null },
             summary.error?.let { "telemetry not saved: ${it.message}" },
         ).joinToString("; ").ifEmpty { null }
+        val diagNote = clipTelemetryDiagnosis(summary, capture.rejectedAtStart)
         val manifest = capture.manifest.copy(
             state = state,
             anchors = anchors,
             video = video,
             rideSummaryId = capture.manifest.rideSummaryId ?: activeRideId(),
+            telemetryFrames = summary.framesWritten,
+            telemetryDiagnostic = diagNote,
             error = problems,
         )
         runCatching { store.save(capture.files, manifest) }.onFailure { Log.e(TAG, "manifest not saved", it) }
@@ -541,6 +577,7 @@ class TripCaptureController private constructor(private val app: Context) {
         Log.i(
             TAG,
             "trip ${manifest.id} $state frames=${summary.framesWritten} dropped=${summary.framesDropped} " +
+                "families=${LinkDiagnosticsSnapshot.formatFamilyCounts(summary.familyCounts)} " +
                 "video=${video?.let { "${it.width}x${it.height}r${it.rotationDegrees} ${it.durationUs}us" }} " +
                 "req=${manifest.requestedQuality}@${manifest.requestedFps}fps " +
                 "startup=${report.startupMs}ms startLag=${report.startEventLagMs}ms " +
@@ -553,9 +590,48 @@ class TripCaptureController private constructor(private val app: Context) {
             report = report,
             framesRecorded = summary.framesWritten,
             framesDropped = summary.framesDropped,
+            telemetryDiagnostic = diagNote,
             error = problems,
         )
-        _liveState.update { it.copy(phase = Phase.IDLE, tripId = null, recordedNanos = 0, last = result) }
+        _liveState.update {
+            it.copy(
+                phase = Phase.IDLE,
+                tripId = null,
+                recordedNanos = 0,
+                clipFrames = 0,
+                clipDropped = 0,
+                clipFamilies = emptyMap(),
+                last = result,
+            )
+        }
+    }
+
+    private fun clipTelemetryDiagnosis(summary: RecordingSummary, rejectedAtStart: Long): String? {
+        val missing = LinkDiagnosticsSnapshot.CORE_RIDE_FAMILIES.filter { (summary.familyCounts[it] ?: 0) == 0 }
+        return when {
+            summary.framesWritten == 0 -> zeroFramesDiagnosis(rejectedAtStart)
+            missing.isNotEmpty() ->
+                "partial stream: missing ${LinkDiagnosticsSnapshot.formatFrameIds(missing)} " +
+                    "(received ${LinkDiagnosticsSnapshot.formatFamilyCounts(summary.familyCounts)})"
+            else -> null
+        }
+    }
+
+    private fun zeroFramesDiagnosis(rejectedAtStart: Long): String {
+        val diag = Session.linkDiagnostics.value
+        val clipRejected = (diag.rejectedCount - rejectedAtStart).coerceAtLeast(0L)
+        return when {
+            clipRejected > 0L ->
+                "$clipRejected non-telemetry packets (${diag.lastRejection?.summary ?: "rejected"})"
+            diag.stage == GattStage.DISCONNECTED ->
+                diag.lastSetupFailure?.let { "disconnected: $it" } ?: "vehicle was disconnected"
+            diag.stage == GattStage.SERVICE_MISSING || diag.stage == GattStage.SUBSCRIBE_FAILED ->
+                diag.stageDetail ?: diag.stage.name
+            diag.stage == GattStage.SUBSCRIBED ->
+                "subscribed, 0 BLE notifications received from bike"
+            else ->
+                "GATT stuck in ${diag.stage.name.lowercase()}"
+        }
     }
 
     private fun recoverTrips(): List<TripEntry> = store.recoverInterrupted().map { entry ->

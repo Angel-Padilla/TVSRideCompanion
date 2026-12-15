@@ -73,6 +73,10 @@ data class TripManifest(
     val video: VideoInfo? = null,
     /** Matching [dev.tvsopen.session.Ride.startedAt] when a connected ride overlapped capture. */
     val rideSummaryId: String? = null,
+    /** Accepted telemetry frames written to `telemetry.jsonl`; null for older manifests. */
+    val telemetryFrames: Int? = null,
+    /** Diagnostic note persisted when telemetry is empty or missing core HUD frame families. */
+    val telemetryDiagnostic: String? = null,
     /** What went wrong, for FAILED or INTERRUPTED. */
     val error: String? = null,
     val schema: Int = SCHEMA,
@@ -97,6 +101,8 @@ internal object TripManifestCodec {
         .put("anchors", encode(m.anchors))
         .putOpt("video", m.video?.let(::encode))
         .putOpt("rideSummaryId", m.rideSummaryId)
+        .putOpt("telemetryFrames", m.telemetryFrames)
+        .putOpt("telemetryDiagnostic", m.telemetryDiagnostic)
         .putOpt("error", m.error)
         .toString(2)
 
@@ -115,6 +121,12 @@ internal object TripManifestCodec {
             anchors = o.optJSONObject("anchors")?.let(::decodeAnchors) ?: SyncAnchors(),
             video = o.optJSONObject("video")?.let(::decodeVideo),
             rideSummaryId = o.optStringOrNull("rideSummaryId"),
+            telemetryFrames = if (o.has("telemetryFrames") && !o.isNull("telemetryFrames")) {
+                o.getInt("telemetryFrames")
+            } else {
+                null
+            },
+            telemetryDiagnostic = o.optStringOrNull("telemetryDiagnostic"),
             error = o.optStringOrNull("error"),
             schema = o.getInt("schema"),
         )
