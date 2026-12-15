@@ -14,6 +14,7 @@ enum class HomeCard(val key: String, val label: String) {
     CONNECT("connect", "Connect card"),
     RIDE_MODE("ride_mode", "Ride mode"),
     MIRROR_NAV("mirror_nav", "Mirror navigation"),
+    TRIP_RECORD("trip_record", "Trip record"),
     FIND_MY("find_my", "Find My Scooter"),
     PARKED("parked", "Last parked"),
     LINK("link", "Link status"),
@@ -27,11 +28,14 @@ enum class HomeCard(val key: String, val label: String) {
          * navigation and find-my as unsupported).
          */
         fun supported(model: VehicleModel): Set<HomeCard> {
-            val caps = DriverRegistry.forModel(model).capabilities
+            val driver = DriverRegistry.forModel(model)
+            val caps = driver.capabilities
             return entries.filter { card ->
                 when (card) {
                     MIRROR_NAV -> caps.navigationHud
                     FIND_MY -> caps.findMyScooter
+                    // Recording needs the model's telemetry catalog for the HUD.
+                    TRIP_RECORD -> driver.signalCatalog != null
                     else -> true
                 }
             }.toSet()

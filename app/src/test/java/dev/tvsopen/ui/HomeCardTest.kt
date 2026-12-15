@@ -35,6 +35,18 @@ class HomeCardTest {
     }
 
     @Test
+    fun `trip record is offered only for models with a telemetry catalog`() {
+        for (model in VehicleModel.entries) {
+            assertEquals(
+                "$model TRIP_RECORD",
+                DriverRegistry.forModel(model).signalCatalog != null,
+                HomeCard.TRIP_RECORD in HomeCard.supported(model),
+            )
+        }
+        assertEquals(true, HomeCard.TRIP_RECORD in HomeCard.supported(VehicleModel.RONIN_U368))
+    }
+
+    @Test
     fun `ntorq 125 race has navigation but no find-my card`() {
         val supported = HomeCard.supported(VehicleModel.NTORQ_125_RACE)
         assertEquals(true, HomeCard.MIRROR_NAV in supported)

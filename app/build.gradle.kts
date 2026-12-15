@@ -183,6 +183,12 @@ dependencies {
     // dev.tvsopen.nav.maps).
     implementation(libs.osmdroid.android)
 
+    // Trip recording: rear-camera preview and video capture (dev.tvsopen.trip).
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.video)
+    implementation(libs.camerax.view)
+
     robolectricRuntime(libs.robolectric.android.all)
 }
 

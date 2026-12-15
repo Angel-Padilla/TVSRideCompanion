@@ -26,6 +26,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Trip recording (dev.tvsopen.trip): rear camera while the capture screen
+         is in the foreground, asked for on entry to that screen. The
+         microphone is off by default and asked for only when the rider
+         turns it on. No background camera mode. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <!--
       Permissions mirrored from the working Jupiter companion app
       (com.tvs.jupiter, CC BY-NC 4.0 — see research/SOURCES.md), each with the

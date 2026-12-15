@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -94,6 +95,7 @@ fun HomeScreen(
     onOpenOverview: () -> Unit,
     onConnect: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTripRecord: () -> Unit = {},
 ) {
     val connected = connection.state == ConnectionState.CONNECTED
     val ctx = LocalContext.current
@@ -153,19 +155,17 @@ fun HomeScreen(
             RideModeCard(rideMode, onRideModeChange)
         }
 
-        if (shows(HomeCard.MIRROR_NAV) || shows(HomeCard.FIND_MY) || shows(HomeCard.PARKED)) {
-            Spacer(Modifier.height(20.dp))
-            SectionLabel("While riding", LabelGap)
-        }
-        if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)
-        if (shows(HomeCard.FIND_MY)) {
-            Spacer(Modifier.height(12.dp))
-            FindMyCard(findMyEnabled, onFindMyChange)
-        }
-        if (shows(HomeCard.PARKED)) {
-            Spacer(Modifier.height(12.dp))
-            LastParkedCard(parked) { openParkedLocation(ctx, parked) }
-        }
+        RidingCards(
+            shows = ::shows,
+            navMirroring = navMirroring,
+            onNavMirrorChange = onNavMirrorChange,
+            onStartNavigation = onStartNavigation,
+            onOpenInAppNav = onOpenInAppNav,
+            onOpenTripRecord = onOpenTripRecord,
+            findMyEnabled = findMyEnabled,
+            onFindMyChange = onFindMyChange,
+            parked = parked,
+        )
 
         // Telemetry freshness is the number that actually tells you whether the
         // link is alive. The frame counter belongs in the Log tab, not here.
@@ -428,6 +428,48 @@ private fun openParkedLocation(context: android.content.Context, parked: ParkedI
     }.getOrDefault(false)
 }
 
+
+@Composable
+private fun RidingCards(
+    shows: (HomeCard) -> Boolean,
+    navMirroring: Boolean,
+    onNavMirrorChange: (Boolean) -> Unit,
+    onStartNavigation: () -> Unit,
+    onOpenInAppNav: () -> Unit,
+    onOpenTripRecord: () -> Unit,
+    findMyEnabled: Boolean,
+    onFindMyChange: (Boolean) -> Unit,
+    parked: ParkedInfo?,
+) {
+    val ctx = LocalContext.current
+    if (listOf(HomeCard.MIRROR_NAV, HomeCard.TRIP_RECORD, HomeCard.FIND_MY, HomeCard.PARKED).any(shows)) {
+        Spacer(Modifier.height(20.dp))
+        SectionLabel("While riding", LabelGap)
+    }
+    if (shows(HomeCard.MIRROR_NAV)) MirrorNavCard(navMirroring, onNavMirrorChange, onStartNavigation, onOpenInAppNav)
+    if (shows(HomeCard.TRIP_RECORD)) TripRecordCard(topGap = shows(HomeCard.MIRROR_NAV), onOpenTripRecord)
+    if (shows(HomeCard.FIND_MY)) {
+        Spacer(Modifier.height(12.dp))
+        FindMyCard(findMyEnabled, onFindMyChange)
+    }
+    if (shows(HomeCard.PARKED)) {
+        Spacer(Modifier.height(12.dp))
+        LastParkedCard(parked) { openParkedLocation(ctx, parked) }
+    }
+}
+
+@Composable
+private fun TripRecordCard(topGap: Boolean, onOpen: () -> Unit) {
+    if (topGap) Spacer(Modifier.height(12.dp))
+    ActionCard(
+        background = LocalTilePalette.current.accent,
+        icon = Icons.Filled.Videocam,
+        title = "Trip record",
+        subtitle = "Film the ride and keep its telemetry for a HUD",
+        onClick = onOpen,
+        trailing = {},
+    )
+}
 
 @Composable
 private fun FindMyCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
