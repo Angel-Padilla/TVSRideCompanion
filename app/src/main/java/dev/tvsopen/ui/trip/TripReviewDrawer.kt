@@ -58,6 +58,7 @@ internal const val REVIEW_TOOLS_DRAWER_TAG = "review_tools_drawer"
 internal const val REVIEW_TOOLS_SCRIM_TAG = "review_tools_scrim"
 internal const val REVIEW_ADD_BUTTON_TAG = "review_add_element_button"
 internal const val REVIEW_EDIT_PILL_TAG = "review_edit_element_pill"
+internal const val REVIEW_LOST_FRAME_SWITCH_TAG = "review_lost_frame_switch"
 
 private const val REVIEW_DRAWER_ANIM_MS = 220
 private const val REVIEW_DRAWER_WIDTH_FRACTION = 0.88f

@@ -22,6 +22,7 @@ class TripTimeline private constructor(
     val catalog: SignalCatalog,
     private val series: Map<String, Series>,
     private val breaks: Breaks,
+    private val gaps: Breaks,
     private val counts: Counts,
 ) {
     /** Last journal time, the [EndRecord] when present. */
@@ -47,6 +48,18 @@ class TripTimeline private constructor(
 
     /** [rawAt] in displayed units. */
     fun valueAt(signal: SignalDef, tUs: Long): Double? = rawAt(signal, tUs)?.let(signal::value)
+
+    /**
+     * True when [rawAt] is holding ("duplicating") an older packet's value at [tUs]
+     * because expected packets were lost/delayed past [SignalDef.freshnessMillis]
+     * or a [GapRecord] occurred after that sample without a newer packet arriving.
+     */
+    fun isHeldAcrossLossAt(signal: SignalDef, tUs: Long): Boolean {
+        val s = series[signal.id] ?: return false
+        val i = s.lastAtOrBefore(tUs)
+        val overdue = i >= 0 && tUs - s.times[i] > signal.freshnessMillis * MICROS_PER_MILLI
+        return i >= 0 && usable(s, i, tUs) && (overdue || gaps.between(s.seqs[i], tUs))
+    }
 
     /**
      * Normalized `0..1` opacity for [dev.tvsopen.protocol.Presentation.EPHEMERAL] boolean icons at [tUs].
@@ -97,15 +110,7 @@ class TripTimeline private constructor(
         breaks.collectTimesIn(windowStart + 1L, tUs, points)
         points += tUs
         points.sort()
-        return deduplicateSorted(points)
-    }
-
-    private fun deduplicateSorted(sorted: List<Long>): List<Long> {
-        val out = ArrayList<Long>(sorted.size)
-        for (v in sorted) {
-            if (out.isEmpty() || out.last() != v) out += v
-        }
-        return out
+        return points.distinct()
     }
 
     private fun usable(s: Series, i: Int, tUs: Long): Boolean = !breaks.between(s.seqs[i], tUs)
@@ -157,17 +162,16 @@ class TripTimeline private constructor(
         private const val SMOOTH_TWO = 2f
         private const val SMOOTH_THREE = 3f
         private const val INITIAL_EVENT_CAP = 8
+        private const val MICROS_PER_MILLI = 1_000L
 
         fun build(journal: Journal, catalog: SignalCatalog): TripTimeline {
             val samples = HashMap<String, MutableList<Sample>>()
             val breakSeqs = ArrayList<Int>()
             val breakTimes = ArrayList<Long>()
+            val gapSeqs = ArrayList<Int>()
+            val gapTimes = ArrayList<Long>()
             var rejected = 0
             var dropped = 0
-            fun addBreak(seq: Int, tUs: Long) {
-                breakSeqs += seq
-                breakTimes += tUs
-            }
             for ((seq, record) in journal.records.withIndex()) {
                 when (record) {
                     is FrameRecord -> {
@@ -177,8 +181,17 @@ class TripTimeline private constructor(
                             samples.getOrPut(def.id) { ArrayList() } += Sample(record.tUs, raw, seq)
                         }
                     }
-                    is LinkRecord -> if (!record.connected) addBreak(seq, record.tUs)
-                    is GapRecord -> dropped += record.dropped
+                    is LinkRecord -> if (!record.connected) {
+                        breakSeqs += seq
+                        breakTimes += record.tUs
+                    }
+                    is GapRecord -> {
+                        dropped += record.dropped
+                        if (record.dropped > 0) {
+                            gapSeqs += seq
+                            gapTimes += record.tUs
+                        }
+                    }
                     is EndRecord -> Unit
                 }
             }
@@ -195,6 +208,7 @@ class TripTimeline private constructor(
                 catalog = catalog,
                 series = series,
                 breaks = Breaks(breakSeqs.toIntArray(), breakTimes.toLongArray()),
+                gaps = Breaks(gapSeqs.toIntArray(), gapTimes.toLongArray()),
                 counts = Counts(
                     endUs = journal.records.maxOfOrNull { it.tUs } ?: 0L,
                     rejected = rejected,

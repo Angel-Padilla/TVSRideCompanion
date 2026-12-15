@@ -93,6 +93,7 @@ data class HudLayout(
     val revision: Int = 1,
     val presetId: String? = null,
     val hudDelayMs: Long = 0L,
+    val showLostFrameWarning: Boolean = true,
     val widgets: List<HudWidget> = emptyList(),
     val schema: Int = SCHEMA,
 ) {
@@ -169,6 +170,9 @@ data class HudLayout(
         val clamped = delayMs.coerceIn(-MAX_SYNC_DELAY_MS, MAX_SYNC_DELAY_MS)
         return if (clamped == hudDelayMs) this else copy(revision = revision + 1, hudDelayMs = clamped)
     }
+
+    fun withShowLostFrameWarning(enabled: Boolean): HudLayout =
+        if (enabled == showLostFrameWarning) this else copy(revision = revision + 1, showLostFrameWarning = enabled)
 
     /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs]. */
     fun applyPreset(preset: HudPreset, idFactory: () -> String = ::newWidgetId): HudLayout {
@@ -408,6 +412,7 @@ internal object HudLayoutCodec {
         .put("revision", layout.revision)
         .putOpt("presetId", layout.presetId)
         .put("hudDelayMs", layout.hudDelayMs)
+        .put("showLostFrameWarning", layout.showLostFrameWarning)
         .put("widgets", encodeWidgets(layout.widgets))
         .toString(2)
 
@@ -417,6 +422,7 @@ internal object HudLayoutCodec {
             revision = o.getInt("revision"),
             presetId = if (o.has("presetId") && !o.isNull("presetId")) o.getString("presetId") else null,
             hudDelayMs = o.optLong("hudDelayMs", 0L),
+            showLostFrameWarning = o.optBoolean("showLostFrameWarning", true),
             widgets = decodeWidgets(o.getJSONArray("widgets")),
             schema = o.optInt("schema", HudLayout.SCHEMA),
         )

@@ -128,8 +128,13 @@ class TripTimelineTest {
         assertEquals(12.5, t.valueAt(battery, 1_300_000)!!, 1e-9)
         assertEquals(30.0, t.valueAt(speed, 1_300_000)!!, 0.0)
         assertEquals(2, t.droppedFrames)
-        // Packet loss or delayed packets without a link-down break keep the last packet's values.
-        assertEquals(30.0, t.valueAt(speed, 1_100_000 + speed.freshnessMillis * 1_000 + 5_000_000)!!, 0.0)
+        // Packet loss or delayed packets without a link-down break keep the last packet's values,
+        // while flagging that the held reading is spanning lost frames until a new packet arrives.
+        assertFalse(t.isHeldAcrossLossAt(speed, 1_150_000))
+        assertTrue("gap record marks held speed as lost-frame hold", t.isHeldAcrossLossAt(speed, 1_300_000))
+        val overdueT = 1_100_000 + speed.freshnessMillis * 1_000 + 5_000_000
+        assertEquals(30.0, t.valueAt(speed, overdueT)!!, 0.0)
+        assertTrue(t.isHeldAcrossLossAt(speed, overdueT))
     }
 
     @Test
@@ -143,6 +148,7 @@ class TripTimelineTest {
         )
         assertEquals(30.0, t.valueAt(speed, 1_399_999)!!, 0.0)
         assertEquals(31.0, t.valueAt(speed, 1_400_000)!!, 0.0)
+        assertFalse("fresh packet after gap clears lost-frame flag", t.isHeldAcrossLossAt(speed, 1_400_000))
     }
 
     @Test

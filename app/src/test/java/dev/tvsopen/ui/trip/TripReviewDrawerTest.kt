@@ -37,6 +37,8 @@ import dev.tvsopen.ui.screenshot.RegisterComposeHostActivity
 import dev.tvsopen.ui.screenshot.SCREENSHOT_SDK
 import dev.tvsopen.ui.theme.TVSRideTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -94,9 +96,10 @@ class TripReviewDrawerTest {
 
     @Test
     fun swipingRightDismissesBothElementDrawerAndReviewToolsDrawer() {
+        var latestLayout: HudLayout? = null
         composeRule.setContent {
             TVSRideTheme {
-                ReviewOverlayHarness {}
+                ReviewOverlayHarness { latestLayout = it }
             }
         }
 
@@ -117,10 +120,17 @@ class TripReviewDrawerTest {
 
         composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).performClick()
         composeRule.onNodeWithTag(REVIEW_TOOLS_DRAWER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("Lost-frame corner mark").assertIsDisplayed()
         composeRule.onNodeWithText("Export with HUD").assertIsDisplayed()
         composeRule.onNodeWithText("Export CSV").assertIsDisplayed()
         composeRule.onNodeWithText("Export JSON").assertIsDisplayed()
         composeRule.onNodeWithText("Presets").assertIsDisplayed()
+
+        // Global lost-frame corner mark switch toggles layout.showLostFrameWarning for all elements.
+        composeRule.onNodeWithTag(REVIEW_LOST_FRAME_SWITCH_TAG).performClick()
+        assertFalse(latestLayout?.showLostFrameWarning ?: true)
+        composeRule.onNodeWithTag(REVIEW_LOST_FRAME_SWITCH_TAG).performClick()
+        assertTrue(latestLayout?.showLostFrameWarning ?: false)
 
         // Swipe Review & export drawer right to dismiss.
         composeRule.onNodeWithTag(REVIEW_TOOLS_DRAWER_TAG).performTouchInput {
@@ -240,6 +250,10 @@ private fun ReviewOverlayHarness(onLayoutChanged: (HudLayout) -> Unit) {
                 onOpenPicker = {},
                 onOpenPresets = {},
                 onOpenSync = {},
+                onToggleLostFrameWarning = { enabled ->
+                    layout = layout.withShowLostFrameWarning(enabled)
+                    onLayoutChanged(layout)
+                },
                 onStartExport = {},
                 onExportDataframes = {},
                 onCancelExport = {},

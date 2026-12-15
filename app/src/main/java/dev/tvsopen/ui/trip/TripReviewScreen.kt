@@ -82,6 +82,7 @@ import dev.tvsopen.trip.TripDataframeExporter
 import dev.tvsopen.trip.TripExporter
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.trip.VideoViewport
+import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -112,6 +113,7 @@ internal class ReviewToolActions(
     val onOpenPicker: () -> Unit,
     val onOpenPresets: () -> Unit,
     val onOpenSync: () -> Unit,
+    val onToggleLostFrameWarning: (Boolean) -> Unit,
     val onStartExport: (ExportMode) -> Unit,
     val onExportDataframes: (DataframeFormat) -> Unit,
     val onCancelExport: () -> Unit,
@@ -165,6 +167,7 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
             toolsDrawerOpen = false
             showSync = true
         },
+        onToggleLostFrameWarning = controller::setShowLostFrameWarning,
         onStartExport = { mode ->
             toolsDrawerOpen = false
             val action = if (mode == ExportMode.WITH_HUD) PendingDocAction.WITH_HUD else PendingDocAction.ORIGINAL
@@ -687,6 +690,10 @@ private fun ReviewToolsDrawerContent(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    LostFrameWarningSwitchRow(
+        checked = state.layout.showLostFrameWarning,
+        onCheckedChange = actions.onToggleLostFrameWarning,
+    )
     OutlinedButton(
         onClick = actions.onOpenPicker,
         enabled = state.catalog != null,
@@ -768,6 +775,41 @@ private fun ReviewToolsDrawerContent(
             onCancel = actions.onCancelExport,
             onRetry = actions.onRetryExport,
         )
+    }
+}
+
+@Composable
+private fun LostFrameWarningSwitchRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(REVIEW_LOST_FRAME_SWITCH_TAG),
+        shape = RoundedCornerShape(12.dp),
+        color = LocalTilePalette.current.neutral,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Lost-frame corner mark",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = "Show a small warning icon when holding a value across lost packets",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AppSwitch(checked = checked, onCheckedChange = null)
+        }
     }
 }
 
