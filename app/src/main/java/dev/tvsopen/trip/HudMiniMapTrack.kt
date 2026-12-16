@@ -156,9 +156,21 @@ data class GpsTrackBounds(
 class TripGpsTrack private constructor(
     val nodes: List<GpsTrackNode>,
     val bounds: GpsTrackBounds?,
+    val smoothedWaypoints: List<GpsTrackNode> = nodes,
 ) {
     val isEmpty: Boolean get() = nodes.isEmpty()
     val size: Int get() = nodes.size
+
+    /** Index in [smoothedWaypoints] of the first waypoint strictly ahead of [tUs] (`smoothedWaypoints.size` if none). */
+    fun firstSmoothedWaypointAfter(tUs: Long): Int {
+        var lo = 0
+        var hi = smoothedWaypoints.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (smoothedWaypoints[mid].tUs <= tUs) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
 
     /** Interpolated rider pose at journal time [tUs], or `null` before the first fix or after a long tunnel outage. */
     fun poseAt(tUs: Long): GpsPose? {
@@ -268,7 +280,7 @@ class TripGpsTrack private constructor(
     }
 
     companion object {
-        private const val EARTH_METERS_PER_DEG_LAT = 111_132.0
+        internal const val EARTH_METERS_PER_DEG_LAT = 111_132.0
         private const val MIN_MOVING_SPEED_MPS = 0.8f
         private const val MIN_HEADING_MOVE_M = 1.2f
         private const val FULL_CIRCLE_DEG = 360f
@@ -286,7 +298,7 @@ class TripGpsTrack private constructor(
         private const val SIGNATURE_NORTH_SHIFT = 12
         private const val SIGNATURE_EAST_SHIFT = 32
 
-        val EMPTY = TripGpsTrack(emptyList(), null)
+        val EMPTY = TripGpsTrack(emptyList(), null, emptyList())
 
         fun build(records: List<GpsRecord>): TripGpsTrack {
             val valid = records
@@ -331,7 +343,8 @@ class TripGpsTrack private constructor(
                 maxSpd = max(maxSpd, spdKmh)
             }
             val bounds = GpsTrackBounds(minE, maxE, minN, maxN, minLat, maxLat, minLon, maxLon, maxSpd)
-            return TripGpsTrack(builtNodes, bounds)
+            val smoothed = GpsPathSmoother.smooth(builtNodes, originLat, originLon, metersPerDegLon)
+            return TripGpsTrack(builtNodes, bounds, smoothed)
         }
 
         private fun computeStabilizedHeadings(
@@ -407,6 +420,109 @@ class TripGpsTrack private constructor(
                     if (out.size >= OsmTileStore.MAX_EXPORT_PREFETCH_TILES) return
                 }
             }
+        }
+    }
+}
+
+/**
+ * Consolidates dense stationary/slow-speed 1 Hz GNSS crumb clusters and runs a
+ * corner-aware two-pass Laplacian filter so the upcoming mini-map path renders
+ * as a smooth continuous curve while keeping sharp street intersections intact.
+ */
+private object GpsPathSmoother {
+    private const val MIN_SPLINE_WAYPOINTS = 3
+    private const val MIN_WAYPOINT_SPACING_M = 4.0f
+    private const val MIN_TERMINAL_SPACING_M = 1.5f
+    private const val MIN_CHORD_LEN_M = 0.5f
+    private const val SHARP_CORNER_COS = 0.35f
+    private const val SMOOTH_WEIGHT_MIN = 0.08f
+    private const val SMOOTH_WEIGHT_MAX = 0.42f
+    private const val HALF_F = 0.5f
+    private const val SMOOTH_PASSES = 2
+
+    fun smooth(
+        nodes: List<GpsTrackNode>,
+        originLat: Double,
+        originLon: Double,
+        metersPerDegLon: Double,
+    ): List<GpsTrackNode> {
+        val consolidated = consolidate(nodes)
+        if (consolidated.size < MIN_SPLINE_WAYPOINTS) return consolidated
+        var current = consolidated
+        repeat(SMOOTH_PASSES) {
+            current = smoothOnce(current, originLat, originLon, metersPerDegLon)
+        }
+        return current
+    }
+
+    private fun consolidate(nodes: List<GpsTrackNode>): List<GpsTrackNode> {
+        if (nodes.size < MIN_SPLINE_WAYPOINTS) return nodes
+        val kept = ArrayList<GpsTrackNode>(nodes.size)
+        kept += nodes.first()
+        for (i in 1 until nodes.lastIndex) {
+            val candidate = nodes[i]
+            val prev = kept.last()
+            if (hypot(candidate.eastM - prev.eastM, candidate.northM - prev.northM) >= MIN_WAYPOINT_SPACING_M) {
+                kept += candidate
+            }
+        }
+        val terminal = nodes.last()
+        val lastKept = kept.last()
+        if (kept.size >= 2 &&
+            hypot(terminal.eastM - lastKept.eastM, terminal.northM - lastKept.northM) < MIN_TERMINAL_SPACING_M
+        ) {
+            kept[kept.lastIndex] = terminal
+        } else {
+            kept += terminal
+        }
+        return kept
+    }
+
+    private fun smoothOnce(
+        input: List<GpsTrackNode>,
+        originLat: Double,
+        originLon: Double,
+        metersPerDegLon: Double,
+    ): List<GpsTrackNode> {
+        val out = ArrayList<GpsTrackNode>(input.size)
+        out += input.first()
+        for (i in 1 until input.lastIndex) {
+            val prev = input[i - 1]
+            val cur = input[i]
+            val next = input[i + 1]
+            if (next.tUs - prev.tUs > PhoneGpsSignals.GPS_MAX_HOLD_US) {
+                out += cur
+            } else {
+                val w = cornerSmoothWeight(prev, cur, next)
+                val midEast = (prev.eastM + next.eastM) * HALF_F
+                val midNorth = (prev.northM + next.northM) * HALF_F
+                val smoothEast = cur.eastM + (midEast - cur.eastM) * w
+                val smoothNorth = cur.northM + (midNorth - cur.northM) * w
+                out += cur.copy(
+                    latitude = originLat + smoothNorth.toDouble() / TripGpsTrack.EARTH_METERS_PER_DEG_LAT,
+                    longitude = originLon + smoothEast.toDouble() / metersPerDegLon,
+                    eastM = smoothEast,
+                    northM = smoothNorth,
+                )
+            }
+        }
+        out += input.last()
+        return out
+    }
+
+    private fun cornerSmoothWeight(prev: GpsTrackNode, cur: GpsTrackNode, next: GpsTrackNode): Float {
+        val vx0 = cur.eastM - prev.eastM
+        val vy0 = cur.northM - prev.northM
+        val vx1 = next.eastM - cur.eastM
+        val vy1 = next.northM - cur.northM
+        val len0 = hypot(vx0, vy0)
+        val len1 = hypot(vx1, vy1)
+        return if (len0 < MIN_CHORD_LEN_M || len1 < MIN_CHORD_LEN_M) {
+            SMOOTH_WEIGHT_MAX
+        } else {
+            val cosTurn = ((vx0 * vx1 + vy0 * vy1) / (len0 * len1)).coerceIn(-1f, 1f)
+            val straightness = ((cosTurn - SHARP_CORNER_COS) / (1f - SHARP_CORNER_COS)).coerceIn(0f, 1f)
+            SMOOTH_WEIGHT_MIN + (SMOOTH_WEIGHT_MAX - SMOOTH_WEIGHT_MIN) * straightness
         }
     }
 }

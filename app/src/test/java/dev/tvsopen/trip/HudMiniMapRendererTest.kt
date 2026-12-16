@@ -17,6 +17,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -137,6 +138,64 @@ class HudMiniMapRendererTest {
             val roundTripped = requireNotNull(HudLayoutCodec.decode(HudLayoutCodec.encode(darkTilesLayout)))
             assertEquals(darkTilesLayout, roundTripped)
         }
+
+    @Test
+    fun `path ahead consolidates jitter crumbs smooths lateral wobble and hides cleanly when toggled off`() {
+        val header = JournalHeader("ronin_u368", "", 0, monoStartNs = 0L, wallStartMs = 0L)
+        // Stationary stoplight cluster (3 crumbs within <1.5 m) + northbound straight with +/-1.5 m lateral GPS wobble.
+        val records = listOf(
+            GpsRecord(1_000_000L, 19.43000, -99.13320, speedMps = 0f, bearingDeg = 0f),
+            GpsRecord(2_000_000L, 19.43001, -99.13321, speedMps = 0f, bearingDeg = 0f),
+            GpsRecord(3_000_000L, 19.43000, -99.13319, speedMps = 0f, bearingDeg = 0f),
+            GpsRecord(4_000_000L, 19.43015, -99.13318, speedMps = 14f, bearingDeg = 0f),
+            GpsRecord(5_000_000L, 19.43030, -99.13322, speedMps = 14f, bearingDeg = 0f),
+            GpsRecord(6_000_000L, 19.43045, -99.13318, speedMps = 14f, bearingDeg = 0f),
+            GpsRecord(7_000_000L, 19.43060, -99.13320, speedMps = 14f, bearingDeg = 0f),
+        )
+        val timeline = TripTimeline.build(Journal(header, records, complete = true, skippedLines = 0), catalog = null)
+        val track = timeline.gpsTrack
+
+        // 7 raw fixes collapse to 5 spaced waypoints, and lateral East-West oscillation is damped by smoothing.
+        assertEquals(7, track.size)
+        assertEquals(5, track.smoothedWaypoints.size)
+        val rawMidDeviationM = abs(track.nodes[4].eastM - track.nodes.first().eastM)
+        val smoothMidDeviationM = abs(track.smoothedWaypoints[2].eastM - track.smoothedWaypoints.first().eastM)
+        assertTrue(
+            "expected smoothed lateral wobble ($smoothMidDeviationM m) < raw ($rawMidDeviationM m)",
+            smoothMidDeviationM < rawMidDeviationM * 0.6f,
+        )
+
+        val hudRenderer = HudCanvasRenderer()
+        val shownLayout = HudLayout()
+            .addWidget(PhoneGpsSignals.gpsMiniMap, isPortrait = false, id = "map")
+            .updateWidget("map") {
+                it.copy(
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.45f,
+                    height = 0.65f,
+                    backgroundOpacity = 0f,
+                    miniMapStyle = MiniMapStyle.VECTOR,
+                    miniMapCamera = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                    miniMapZoom = MiniMapZoom.CLOSE,
+                    miniMapShowAhead = true,
+                )
+            }
+        val hiddenLayout = shownLayout.updateWidget("map") { it.copy(miniMapShowAhead = false) }
+
+        // Mid-ride AND paused at t=0 before the first fix: hiding path ahead removes future route pixels.
+        val midShown = render(hudRenderer, shownLayout, timeline, 3_500_000L)
+        val midHidden = render(hudRenderer, hiddenLayout, timeline, 3_500_000L)
+        val midShownPx = nonTransparentCount(midShown)
+        val midHiddenPx = nonTransparentCount(midHidden)
+        assertTrue("expected midShown ($midShownPx) > midHidden ($midHiddenPx)", midShownPx > midHiddenPx + 50)
+
+        val preFixShown = render(hudRenderer, shownLayout, timeline, 200_000L)
+        val preFixHidden = render(hudRenderer, hiddenLayout, timeline, 200_000L)
+        val preShownPx = nonTransparentCount(preFixShown)
+        val preHiddenPx = nonTransparentCount(preFixHidden)
+        assertTrue("expected preShown ($preShownPx) > preHidden ($preHiddenPx)", preShownPx > preHiddenPx + 50)
+    }
 
     private fun render(renderer: HudCanvasRenderer, layout: HudLayout, timeline: TripTimeline, tUs: Long): Bitmap {
         val bmp = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)

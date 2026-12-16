@@ -34,6 +34,8 @@ internal class HudMiniMapRenderer(
 ) {
     private val clipPath = Path()
     private val chevronPath = Path()
+    private val aheadPath = Path()
+    private val traveledPath = Path()
     private val tileDestRect = RectF()
     private val cardBounds = RectF()
 
@@ -102,9 +104,10 @@ internal class HudMiniMapRenderer(
             drawEmptyPlaceholder(canvas, shortSide, widget.backgroundOpacity, textStyle)
         } else {
             val pose = safeTrack.poseAt(journalTimeUs)
+            val aheadStartIdx = if (pose != null) safeTrack.firstSmoothedWaypointAfter(journalTimeUs) else 0
             when (widget.miniMapStyle) {
-                MiniMapStyle.VECTOR -> drawVectorMap(canvas, w, h, safeTrack, pose, widget)
-                MiniMapStyle.STREET_TILES -> drawStreetTilesMap(canvas, w, h, safeTrack, pose, widget)
+                MiniMapStyle.VECTOR -> drawVectorMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget)
+                MiniMapStyle.STREET_TILES -> drawStreetTilesMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget)
             }
             val mapRotationDeg = if (widget.miniMapCamera == MiniMapCameraMode.FOLLOW_HEADING_UP && pose != null) {
                 -pose.headingDeg
@@ -138,6 +141,7 @@ internal class HudMiniMapRenderer(
         h: Float,
         track: TripGpsTrack,
         pose: GpsPose?,
+        aheadStartIdx: Int,
         widget: HudWidget,
     ) {
         val shortSide = min(w, h)
@@ -173,6 +177,7 @@ internal class HudMiniMapRenderer(
             shortSide = shortSide,
             track = track,
             pose = pose,
+            aheadStartIdx = aheadStartIdx,
             widget = widget,
             projectX = { node -> (node.eastM - centerEastM) * pxPerMeter },
             projectY = { node -> -(node.northM - centerNorthM) * pxPerMeter },
@@ -195,6 +200,7 @@ internal class HudMiniMapRenderer(
         h: Float,
         track: TripGpsTrack,
         pose: GpsPose?,
+        aheadStartIdx: Int,
         widget: HudWidget,
     ) {
         val bounds = track.bounds ?: return
@@ -221,6 +227,7 @@ internal class HudMiniMapRenderer(
             shortSide = shortSide,
             track = track,
             pose = pose,
+            aheadStartIdx = aheadStartIdx,
             widget = widget,
             projectX = { node -> cam.projectLonX(node.latitude, node.longitude) },
             projectY = { node -> cam.projectLatY(node.latitude, node.longitude) },
@@ -298,12 +305,13 @@ internal class HudMiniMapRenderer(
         }
     }
 
-    @Suppress("LongParameterList") // draws upcoming ghost route + cased traveled segments up to exact pose tip
+    @Suppress("LongParameterList") // draws upcoming smoothed B-spline + cased traveled segments up to exact pose tip
     private fun drawProjectedPolyline(
         canvas: Canvas,
         shortSide: Float,
         track: TripGpsTrack,
         pose: GpsPose?,
+        aheadStartIdx: Int,
         widget: HudWidget,
         projectX: (GpsTrackNode) -> Float,
         projectY: (GpsTrackNode) -> Float,
@@ -315,12 +323,11 @@ internal class HudMiniMapRenderer(
         val trailWidth = max(MIN_TRAIL_STROKE_PX, shortSide * TRAIL_STROKE_RATIO)
         val casingWidth = trailWidth * CASING_WIDTH_MULTIPLIER
 
-        if (pose == null || widget.miniMapShowAhead) {
-            val startIdx = pose?.activeIndex ?: 0
-            drawAheadGhostSegments(
+        if (widget.miniMapShowAhead) {
+            drawSmoothAheadPath(
                 canvas = canvas,
-                nodes = nodes,
-                startIdx = startIdx,
+                waypoints = track.smoothedWaypoints,
+                aheadStartIdx = aheadStartIdx,
                 startFromPose = pose != null,
                 poseX = poseX,
                 poseY = poseY,
@@ -346,11 +353,11 @@ internal class HudMiniMapRenderer(
         }
     }
 
-    @Suppress("LongParameterList") // upcoming path ahead rendered with dark casing + subtle ghost core
-    private fun drawAheadGhostSegments(
+    @Suppress("LongParameterList") // single continuous quadratic B-spline stroke avoids per-point cap alpha crumbs
+    private fun drawSmoothAheadPath(
         canvas: Canvas,
-        nodes: List<GpsTrackNode>,
-        startIdx: Int,
+        waypoints: List<GpsTrackNode>,
+        aheadStartIdx: Int,
         startFromPose: Boolean,
         poseX: Float,
         poseY: Float,
@@ -359,25 +366,42 @@ internal class HudMiniMapRenderer(
         projectX: (GpsTrackNode) -> Float,
         projectY: (GpsTrackNode) -> Float,
     ) {
-        if (startIdx >= nodes.lastIndex) return
+        val firstFutureIdx = if (startFromPose) aheadStartIdx else 1
+        if (waypoints.isEmpty() || firstFutureIdx >= waypoints.size) return
+
+        val startX = if (startFromPose) poseX else projectX(waypoints.first())
+        val startY = if (startFromPose) poseY else projectY(waypoints.first())
+        aheadPath.reset()
+        aheadPath.moveTo(startX, startY)
+
+        val firstWp = waypoints[firstFutureIdx]
+        var prevX = projectX(firstWp)
+        var prevY = projectY(firstWp)
+        if (firstFutureIdx == waypoints.lastIndex) {
+            aheadPath.lineTo(prevX, prevY)
+        } else {
+            aheadPath.lineTo((startX + prevX) * HALF, (startY + prevY) * HALF)
+            for (i in (firstFutureIdx + 1) until waypoints.size) {
+                val wp = waypoints[i]
+                val nx = projectX(wp)
+                val ny = projectY(wp)
+                aheadPath.quadTo(prevX, prevY, (prevX + nx) * HALF, (prevY + ny) * HALF)
+                prevX = nx
+                prevY = ny
+            }
+            aheadPath.lineTo(prevX, prevY)
+        }
+
         casingPaint.strokeWidth = casingWidth * AHEAD_STROKE_SCALE
         casingPaint.color = COLOR_AHEAD_CASING
+        canvas.drawPath(aheadPath, casingPaint)
+
         trailPaint.strokeWidth = trailWidth * AHEAD_STROKE_SCALE
         trailPaint.color = COLOR_AHEAD_CORE
-
-        var prevX = if (startFromPose) poseX else projectX(nodes[startIdx])
-        var prevY = if (startFromPose) poseY else projectY(nodes[startIdx])
-        for (i in (startIdx + 1) until nodes.size) {
-            val nx = projectX(nodes[i])
-            val ny = projectY(nodes[i])
-            canvas.drawLine(prevX, prevY, nx, ny, casingPaint)
-            canvas.drawLine(prevX, prevY, nx, ny, trailPaint)
-            prevX = nx
-            prevY = ny
-        }
+        canvas.drawPath(aheadPath, trailPaint)
     }
 
-    @Suppress("LongParameterList") // traveled trail behind rider with dark casing and speed-heatmap or solid color
+    @Suppress("LongParameterList") // traveled trail behind rider with unified casing path + speed-heatmap or solid core
     private fun drawTraveledSegments(
         canvas: Canvas,
         track: TripGpsTrack,
@@ -391,23 +415,28 @@ internal class HudMiniMapRenderer(
         poseY: Float,
     ) {
         val nodes = track.nodes
+        val hasTraveled = pose.activeIndex > 0 || pose.segmentFraction > 0f
+        if (!hasTraveled) return
+
+        traveledPath.reset()
+        traveledPath.moveTo(projectX(nodes.first()), projectY(nodes.first()))
+        for (i in 1..pose.activeIndex) {
+            traveledPath.lineTo(projectX(nodes[i]), projectY(nodes[i]))
+        }
+        if (pose.segmentFraction > 0f) {
+            traveledPath.lineTo(poseX, poseY)
+        }
+
         casingPaint.strokeWidth = casingWidth
         casingPaint.color = COLOR_TRAIL_CASING
+        canvas.drawPath(traveledPath, casingPaint)
+
         trailPaint.strokeWidth = trailWidth
         val solidColor = widget.onColorArgb ?: HudCanvasRenderer.COLOR_PRIMARY_ACCENT
-
-        for (i in 0 until pose.activeIndex) {
-            val x0 = projectX(nodes[i])
-            val y0 = projectY(nodes[i])
-            val x1 = projectX(nodes[i + 1])
-            val y1 = projectY(nodes[i + 1])
-            canvas.drawLine(x0, y0, x1, y1, casingPaint)
-        }
-        val anchor = nodes[pose.activeIndex]
-        val ax = projectX(anchor)
-        val ay = projectY(anchor)
-        if (pose.segmentFraction > 0f) {
-            canvas.drawLine(ax, ay, poseX, poseY, casingPaint)
+        if (widget.miniMapTrailColor == MiniMapTrailColor.SOLID) {
+            trailPaint.color = solidColor
+            canvas.drawPath(traveledPath, trailPaint)
+            return
         }
 
         for (i in 0 until pose.activeIndex) {
@@ -417,8 +446,9 @@ internal class HudMiniMapRenderer(
             canvas.drawLine(projectX(n0), projectY(n0), projectX(n1), projectY(n1), trailPaint)
         }
         if (pose.segmentFraction > 0f) {
+            val anchor = nodes[pose.activeIndex]
             trailPaint.color = resolveSegmentColor(track, widget.miniMapTrailColor, pose.speedKmh, solidColor)
-            canvas.drawLine(ax, ay, poseX, poseY, trailPaint)
+            canvas.drawLine(projectX(anchor), projectY(anchor), poseX, poseY, trailPaint)
         }
     }
 
@@ -534,8 +564,8 @@ internal class HudMiniMapRenderer(
         internal const val COLOR_LIGHT_TILE_BASE = 0xFFF2EFE9.toInt()
         private const val COLOR_RADAR_RING = 0x26DEE1E6
         private const val COLOR_FALLBACK_GRID = 0x1FDEE1E6
-        private const val COLOR_AHEAD_CASING = 0x880B0E14.toInt()
-        private const val COLOR_AHEAD_CORE = 0x52DEE1E6
+        private const val COLOR_AHEAD_CASING = 0x990B0E14.toInt()
+        private const val COLOR_AHEAD_CORE = 0x70DEE1E6
         private const val COLOR_TRAIL_CASING = 0xCC0B0E14.toInt()
         private const val COLOR_MARKER_HALO = 0x554D88FF
         private const val COLOR_MARKER_OUTLINE = 0xFF16181C.toInt()

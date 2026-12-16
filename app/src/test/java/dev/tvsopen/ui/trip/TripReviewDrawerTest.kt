@@ -347,19 +347,27 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithText("Light OSM").performScrollTo().performClick()
         composeRule.onNodeWithText("Close").performScrollTo().performClick()
         composeRule.onNodeWithText("Full track").performScrollTo().performClick()
+        composeRule.onNodeWithTag(MINIMAP_HIDE_AHEAD_TAG).performScrollTo().performClick()
         composeRule.onNodeWithText("Solid color").performScrollTo().performClick()
         composeRule.onNodeWithText("Cyan").performScrollTo().performClick()
-        composeRule.onNodeWithTag(MINIMAP_SHOW_AHEAD_TAG).performScrollTo().performClick()
 
-        val updatedMap = requireNotNull(latestLayout?.widget("map-w"))
-        assertEquals(Presentation.MINIMAP, updatedMap.presentation)
-        assertEquals(MiniMapStyle.STREET_TILES, updatedMap.miniMapStyle)
-        assertFalse(updatedMap.miniMapDarkTiles)
-        assertEquals(MiniMapZoom.CLOSE, updatedMap.miniMapZoom)
-        assertEquals(MiniMapCameraMode.FULL_TRACK, updatedMap.miniMapCamera)
-        assertEquals(MiniMapTrailColor.SOLID, updatedMap.miniMapTrailColor)
-        assertEquals(HudBooleanIcons.COLOR_ON_CYAN, updatedMap.onColorArgb)
-        assertFalse(updatedMap.miniMapShowAhead)
+        val hiddenAheadMap = requireNotNull(latestLayout?.widget("map-w"))
+        assertEquals(Presentation.MINIMAP, hiddenAheadMap.presentation)
+        assertEquals(MiniMapStyle.STREET_TILES, hiddenAheadMap.miniMapStyle)
+        assertFalse(hiddenAheadMap.miniMapDarkTiles)
+        assertEquals(MiniMapZoom.CLOSE, hiddenAheadMap.miniMapZoom)
+        assertEquals(MiniMapCameraMode.FULL_TRACK, hiddenAheadMap.miniMapCamera)
+        assertEquals(MiniMapTrailColor.SOLID, hiddenAheadMap.miniMapTrailColor)
+        assertEquals(HudBooleanIcons.COLOR_ON_CYAN, hiddenAheadMap.onColorArgb)
+        assertFalse(hiddenAheadMap.miniMapShowAhead)
+        assertEquals(
+            "Mini-map (Street map · Full track) · Ahead hidden · Layer 4",
+            summarizeWidgetMeta(hiddenAheadMap),
+        )
+
+        // Tapping Show ahead re-enables the smoothed path ahead.
+        composeRule.onNodeWithTag(MINIMAP_SHOW_AHEAD_TAG).performScrollTo().performClick()
+        assertTrue(requireNotNull(latestLayout?.widget("map-w")).miniMapShowAhead)
     }
 }
 

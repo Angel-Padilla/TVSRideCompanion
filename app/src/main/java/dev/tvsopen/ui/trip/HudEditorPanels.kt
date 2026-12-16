@@ -388,6 +388,25 @@ private fun MiniMapTrailAndAheadSection(
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
+            text = "Path ahead:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        FilterChip(
+            selected = widget.miniMapShowAhead,
+            onClick = { onUpdate { it.copy(miniMapShowAhead = true) } },
+            label = { Text("Show ahead") },
+            modifier = Modifier.testTag(MINIMAP_SHOW_AHEAD_TAG),
+        )
+        FilterChip(
+            selected = !widget.miniMapShowAhead,
+            onClick = { onUpdate { it.copy(miniMapShowAhead = false) } },
+            label = { Text("Hide ahead") },
+            modifier = Modifier.testTag(MINIMAP_HIDE_AHEAD_TAG),
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
             text = "Trail:",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.align(Alignment.CenterVertically),
@@ -408,31 +427,6 @@ private fun MiniMapTrailAndAheadSection(
             swatches = HudBooleanIcons.onColorPalette,
             onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
         )
-    }
-    Surface(
-        onClick = { onUpdate { it.copy(miniMapShowAhead = !widget.miniMapShowAhead) } },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(MINIMAP_SHOW_AHEAD_TAG),
-        shape = RoundedCornerShape(12.dp),
-        color = LocalTilePalette.current.neutral,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Show upcoming path", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "Preview approaching corners from the recorded GPS route ahead",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            AppSwitch(checked = widget.miniMapShowAhead, onCheckedChange = null)
-        }
     }
 }
 
@@ -993,7 +987,8 @@ internal const val ICON_OFF_OPACITY_SLIDER_TAG = "element_icon_off_opacity_slide
 internal const val TEXT_OPACITY_SLIDER_TAG = "element_text_opacity_slider"
 internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
-internal const val MINIMAP_SHOW_AHEAD_TAG = "element_minimap_show_ahead_switch"
+internal const val MINIMAP_SHOW_AHEAD_TAG = "element_minimap_show_ahead_chip"
+internal const val MINIMAP_HIDE_AHEAD_TAG = "element_minimap_hide_ahead_chip"
 
 internal fun filterCatalogSignals(
     catalog: SignalCatalog?,
@@ -1418,6 +1413,7 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
     }
     return listOfNotNull(
         presentationText,
+        "Ahead hidden".takeIf { widget.presentation == Presentation.MINIMAP && !widget.miniMapShowAhead },
         "Inverted".takeIf { widget.invertBoolean },
         "No BG".takeIf { widget.backgroundOpacity <= 0f },
         "Layer ${widget.layerOrder + 1}",
