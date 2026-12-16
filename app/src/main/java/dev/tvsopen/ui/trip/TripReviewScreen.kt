@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tvsopen.nav.maps.OsmTileStore
+import dev.tvsopen.protocol.SignalDef
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.DataframeFormat
 import dev.tvsopen.trip.ExportMode
@@ -116,6 +117,7 @@ internal class WidgetEditCallbacks(
 @Suppress("LongParameterList") // cohesive bundle of clip-level review and export callbacks
 internal class ReviewToolActions(
     val onOpenPicker: () -> Unit,
+    val onPickElement: (SignalDef) -> Unit,
     val onOpenElementsList: () -> Unit,
     val onSelectListedElement: (String) -> Unit,
     val onRemoveListedElement: (String) -> Unit,
@@ -148,7 +150,6 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     PollPlaybackClock(state.isPlaying, controller)
     BackHandler(onBack = onBack)
 
-    var showPicker by rememberSaveable { mutableStateOf(false) }
     var showSync by rememberSaveable { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
@@ -164,8 +165,13 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
 
     val toolActions = ReviewToolActions(
         onOpenPicker = {
-            activeDrawer = ReviewDrawer.NONE
-            showPicker = true
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.ADD_ELEMENT
+        },
+        onPickElement = { signal ->
+            controller.addElement(signal)
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
         },
         onOpenElementsList = {
             chromeVisible = true
@@ -219,14 +225,8 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     ReviewDialogs(
         controller = controller,
         state = state,
-        showPicker = showPicker,
         showSync = showSync,
         showPresets = showPresets,
-        onAddedElement = {
-            chromeVisible = true
-            activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
-        },
-        onClosePicker = { showPicker = false },
         onCloseSync = { showSync = false },
         onClosePresets = { showPresets = false },
     )
@@ -343,30 +343,15 @@ private fun UnplayableTripScreen(error: String, onBack: () -> Unit) {
     }
 }
 
-@Suppress("LongParameterList") // dialog visibility flags and dismiss handlers
 @Composable
 private fun ReviewDialogs(
     controller: TripReviewController,
     state: TripReviewController.State,
-    showPicker: Boolean,
     showSync: Boolean,
     showPresets: Boolean,
-    onAddedElement: () -> Unit,
-    onClosePicker: () -> Unit,
     onCloseSync: () -> Unit,
     onClosePresets: () -> Unit,
 ) {
-    if (showPicker) {
-        AddElementDialog(
-            catalog = state.catalog,
-            timeline = state.timeline,
-            onPick = { signal ->
-                controller.addElement(signal)
-                onAddedElement()
-            },
-            onDismiss = onClosePicker,
-        )
-    }
     if (showSync) {
         SyncAdjustmentDialog(
             hudDelayMs = state.layout.hudDelayMs,
@@ -477,6 +462,7 @@ internal fun ReviewInteractiveChrome(
     val selectedTitle = drawerSignal?.label ?: drawerWidget?.signalId ?: "Element options"
     val elementDrawerOpen = activeDrawer == ReviewDrawer.ELEMENT_OPTIONS
     val elementsDrawerOpen = activeDrawer == ReviewDrawer.ADDED_ELEMENTS
+    val addDrawerOpen = activeDrawer == ReviewDrawer.ADD_ELEMENT
     val toolsDrawerOpen = activeDrawer == ReviewDrawer.TOOLS
 
     Box(Modifier.fillMaxSize()) {
@@ -535,6 +521,21 @@ internal fun ReviewInteractiveChrome(
                 onSelectWidget = toolActions.onSelectListedElement,
                 onRemoveWidget = toolActions.onRemoveListedElement,
                 onAddElement = toolActions.onOpenPicker,
+            )
+        }
+        ReviewSideDrawer(
+            open = addDrawerOpen,
+            title = "Add HUD element",
+            drawerTag = REVIEW_ADD_DRAWER_TAG,
+            scrimTag = REVIEW_ADD_SCRIM_TAG,
+            scrollableContent = false,
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
+        ) {
+            AddElementPickerContent(
+                catalog = state.catalog,
+                timeline = state.timeline,
+                onPick = toolActions.onPickElement,
+                modifier = Modifier.fillMaxSize(),
             )
         }
         ReviewSideDrawer(

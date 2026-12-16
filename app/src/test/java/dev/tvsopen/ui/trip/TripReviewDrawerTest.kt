@@ -3,6 +3,7 @@ package dev.tvsopen.ui.trip
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,11 +26,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.trip.CaptureState
@@ -154,7 +158,7 @@ class TripReviewDrawerTest {
     }
 
     @Test
-    fun addElementPickerSearchFiltersSignalsAndClearRestoresAll() {
+    fun addElementPickerFiltersByValueBooleanAndMotorLightsLogsWithoutGattHexChips() {
         val catalog = RoninU368Signals.catalog
         composeRule.setContent {
             TVSRideTheme {
@@ -166,29 +170,63 @@ class TripReviewDrawerTest {
             }
         }
 
+        // Raw GATT hex package chips (5A 10, 5A 11, ...) are absent; semantic chips are displayed.
+        composeRule.onNodeWithText("5A 10").assertDoesNotExist()
+        composeRule.onNodeWithText("5A 11").assertDoesNotExist()
         composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertIsDisplayed()
-        composeRule.onNodeWithTag(ADD_ELEMENT_SEARCH_TAG).performTextInput("turn")
 
+        // Combine Boolean + Lights -> turn/beam telltales shown, numeric lights & motor booleans excluded.
+        composeRule.onNodeWithTag("picker_kind_boolean").performClick()
+        composeRule.onNodeWithTag("picker_cat_lights").performClick()
         composeRule.onNodeWithText("Left turn telltale").assertIsDisplayed()
-        composeRule.onNodeWithText("Right turn telltale").assertIsDisplayed()
-        composeRule.onNodeWithText("Speed").assertDoesNotExist()
-        composeRule.onNodeWithText("GPS speed").assertDoesNotExist()
+        composeRule.onNodeWithText("High beam telltale").assertIsDisplayed()
+        composeRule.onNodeWithText("Backlight illumination").assertDoesNotExist()
+        composeRule.onNodeWithText("Kill switch").assertDoesNotExist()
 
-        composeRule.onNodeWithContentDescription("Clear search").performClick()
-        composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
-        composeRule.onNodeWithText("Speed").assertIsDisplayed()
+        // Switch to Logs (still Boolean) -> diagnostic flags shown.
+        composeRule.onNodeWithTag("picker_cat_logs").performClick()
+        composeRule.onNodeWithText("CAN communication error").assertIsDisplayed()
+        composeRule.onNodeWithText("Left turn telltale").assertDoesNotExist()
 
-        // Selecting the Phone GPS filter chip isolates phone GNSS signals.
-        composeRule.onAllNodesWithText("Phone GPS")[0].performClick()
+        // Reset via All -> select GPS -> search "minimap" narrows directly to GPS mini-map.
+        composeRule.onNodeWithTag("picker_kind_all").performClick()
+        composeRule.onNodeWithTag("picker_cat_gps").performClick()
         composeRule.onNodeWithText("GPS speed").assertIsDisplayed()
         composeRule.onNodeWithText("GPS mini-map").assertIsDisplayed()
         composeRule.onNodeWithText("Speed").assertDoesNotExist()
 
-        // Searching "minimap" narrows directly to the GPS mini-map element.
         composeRule.onNodeWithTag(ADD_ELEMENT_SEARCH_TAG).performTextInput("minimap")
         composeRule.onNodeWithText("GPS mini-map").assertIsDisplayed()
         composeRule.onNodeWithText("GPS speed").assertDoesNotExist()
+    }
+
+    @Test
+    fun addElementSideDrawerRemainsAccessibleAndPickableInShortLandscapeViewport() {
+        var latestLayout: HudLayout? = null
+        composeRule.setContent {
+            TVSRideTheme {
+                // Simulate holding the phone horizontally in a short 800x320 dp landscape viewport.
+                Box(Modifier.size(width = 800.dp, height = 320.dp)) {
+                    ReviewOverlayHarness { latestLayout = it }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag(REVIEW_ADD_BUTTON_TAG).performClick()
+        composeRule.onNodeWithTag(REVIEW_ADD_DRAWER_TAG).assertIsDisplayed()
+
+        // Single-row compact filter strip and signal list remain accessible inside 320 dp height.
+        composeRule.onNodeWithTag("picker_kind_boolean").performScrollTo().performClick()
+        composeRule.onNodeWithTag("picker_cat_lights").performScrollTo().performClick()
+        composeRule.onNodeWithText("MIL").assertIsDisplayed()
+        composeRule.onNodeWithTag(ADD_ELEMENT_LIST_TAG).performScrollToNode(hasText("High beam telltale"))
+        composeRule.onNodeWithText("High beam telltale").assertIsDisplayed().performClick()
+
+        // Picking an element closes the Add drawer, adds the widget, and opens its Element Options drawer.
+        composeRule.onNodeWithTag(REVIEW_ADD_DRAWER_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(REVIEW_ELEMENT_DRAWER_TAG).assertIsDisplayed()
+        assertTrue(latestLayout?.widgets?.any { it.signalId == "u368.11.high_beam" } == true)
     }
 
     @Test
@@ -491,7 +529,18 @@ private fun ReviewOverlayHarness(
                 )
             },
             toolActions = ReviewToolActions(
-                onOpenPicker = {},
+                onOpenPicker = {
+                    chromeVisible = true
+                    activeDrawer = ReviewDrawer.ADD_ELEMENT
+                },
+                onPickElement = { signal ->
+                    val beforeIds = layout.widgets.map { it.id }.toSet()
+                    layout = layout.addWidget(signal, isPortrait = false)
+                    selectedId = layout.widgets.firstOrNull { it.id !in beforeIds }?.id
+                    onLayoutChanged(layout)
+                    chromeVisible = true
+                    activeDrawer = ReviewDrawer.ELEMENT_OPTIONS
+                },
                 onOpenElementsList = {
                     chromeVisible = true
                     activeDrawer = ReviewDrawer.ADDED_ELEMENTS

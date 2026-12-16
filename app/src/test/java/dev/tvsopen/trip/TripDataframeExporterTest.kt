@@ -2,6 +2,10 @@ package dev.tvsopen.trip
 
 import dev.tvsopen.protocol.Checksum
 import dev.tvsopen.protocol.RoninU368Signals
+import dev.tvsopen.protocol.SignalKind
+import dev.tvsopen.ui.trip.SignalCategory
+import dev.tvsopen.ui.trip.SignalKindFilter
+import dev.tvsopen.ui.trip.classifySignalCategory
 import dev.tvsopen.ui.trip.filterCatalogSignals
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -135,33 +139,59 @@ class TripDataframeExporterTest {
     }
 
     @Test
-    fun `signal search filters by multi-token label frame unit and boolean kind`() {
-        val allSignals = filterCatalogSignals(catalog, selectedFrame = null, query = "  ")
+    fun `signal picker filters by combinable value or boolean kind and motor lights trips gps logs categories`() {
+        val allSignals = filterCatalogSignals(catalog, query = "  ")
         assertEquals(catalog.signals.size, allSignals.size)
+        // Decoded non-log signals appear ahead of raw/diagnostic logs in the default All view.
+        assertEquals(SignalCategory.MOTOR, classifySignalCategory(allSignals.first()))
+        assertEquals(SignalCategory.LOGS, classifySignalCategory(allSignals.last()))
 
-        val turnSignals = filterCatalogSignals(catalog, selectedFrame = null, query = "turn")
+        val turnSignals = filterCatalogSignals(catalog, query = "turn")
         assertTrue(turnSignals.map { it.id }.containsAll(listOf("u368.11.left_turn", "u368.11.right_turn")))
 
-        val engineTemps5a18 = filterCatalogSignals(catalog, selectedFrame = null, query = "temp 5a18")
+        val engineTemps5a18 = filterCatalogSignals(catalog, query = "temp 5a18")
         assertEquals(listOf("u368.18.intake_temp", "u368.18.engine_temp"), engineTemps5a18.map { it.id })
 
-        val frameScoped = filterCatalogSignals(catalog, selectedFrame = 0x10, query = "rpm")
-        assertEquals(listOf("u368.10.rpm"), frameScoped.map { it.id })
+        val motorValues = filterCatalogSignals(
+            catalog = catalog,
+            query = "",
+            kindFilter = SignalKindFilter.VALUE,
+            categoryFilter = SignalCategory.MOTOR,
+        )
+        assertTrue(motorValues.map { it.id }.containsAll(listOf("u368.10.speed", "u368.10.rpm", "u368.11.gear")))
+        assertTrue(motorValues.none { it.kind == SignalKind.FLAG })
 
-        val booleans = filterCatalogSignals(catalog, selectedFrame = null, query = "boolean")
+        val lightBooleans = filterCatalogSignals(
+            catalog = catalog,
+            query = "",
+            kindFilter = SignalKindFilter.BOOLEAN,
+            categoryFilter = SignalCategory.LIGHTS,
+        )
+        assertTrue(lightBooleans.map { it.id }.containsAll(listOf("u368.11.left_turn", "u368.11.high_beam")))
+        assertTrue(lightBooleans.all { it.kind == SignalKind.FLAG })
+
+        val logBooleans = filterCatalogSignals(
+            catalog = catalog,
+            query = "",
+            kindFilter = SignalKindFilter.BOOLEAN,
+            categoryFilter = SignalCategory.LOGS,
+        )
+        assertTrue(logBooleans.map { it.id }.containsAll(listOf("u368.11.can_error", "u368.11.tps_error")))
+
+        val booleans = filterCatalogSignals(catalog, query = "", kindFilter = SignalKindFilter.BOOLEAN)
         assertEquals(31, booleans.size)
 
-        val none = filterCatalogSignals(catalog, selectedFrame = null, query = "hyperdrive_warp")
+        val none = filterCatalogSignals(catalog, query = "hyperdrive_warp")
         assertTrue(none.isEmpty())
 
-        // Phone GPS signals merge cleanly into the picker search under "gps" or "speed".
-        val withGps = filterCatalogSignals(
+        // Phone GPS signals merge cleanly under SignalCategory.GPS and search queries.
+        val gpsCategory = filterCatalogSignals(
             catalog = catalog,
-            selectedFrame = null,
-            query = "gps speed",
+            query = "",
             extraSignals = PhoneGpsSignals.signals,
+            categoryFilter = SignalCategory.GPS,
         )
-        assertEquals(listOf(PhoneGpsSignals.GPS_SPEED_ID), withGps.map { it.id })
+        assertTrue(gpsCategory.map { it.id }.containsAll(listOf(PhoneGpsSignals.GPS_SPEED_ID, "gps.minimap")))
     }
 
     @Test

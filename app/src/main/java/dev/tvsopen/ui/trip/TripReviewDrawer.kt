@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +62,8 @@ internal const val REVIEW_TOOLS_BUTTON_TAG = "review_tools_button"
 internal const val REVIEW_TOOLS_DRAWER_TAG = "review_tools_drawer"
 internal const val REVIEW_TOOLS_SCRIM_TAG = "review_tools_scrim"
 internal const val REVIEW_ADD_BUTTON_TAG = "review_add_element_button"
+internal const val REVIEW_ADD_DRAWER_TAG = "review_add_element_drawer"
+internal const val REVIEW_ADD_SCRIM_TAG = "review_add_element_scrim"
 internal const val REVIEW_EDIT_PILL_TAG = "review_edit_element_pill"
 internal const val REVIEW_LOST_FRAME_SWITCH_TAG = "review_lost_frame_switch"
 internal const val REVIEW_SCRUBBER_TAG = "review_scrubber_bar"
@@ -69,6 +73,7 @@ internal enum class ReviewDrawer {
     NONE,
     ELEMENT_OPTIONS,
     ADDED_ELEMENTS,
+    ADD_ELEMENT,
     TOOLS,
 }
 
@@ -77,7 +82,10 @@ private const val REVIEW_DRAWER_WIDTH_FRACTION = 0.88f
 private const val REVIEW_SCRIM_MAX_ALPHA = 0.45f
 private const val REVIEW_DISMISS_DRAG_FRACTION = 0.22f
 private const val REVIEW_HIDDEN_EPSILON = 0.999f
-private val REVIEW_DRAWER_MAX_WIDTH: Dp = 372.dp
+private val REVIEW_DRAWER_MAX_WIDTH: Dp = 384.dp
+private val REVIEW_DRAWER_LANDSCAPE_MAX_WIDTH: Dp = 468.dp
+private val LANDSCAPE_STAGE_THRESHOLD: Dp = 600.dp
+private val COMPACT_DRAWER_HEIGHT: Dp = 460.dp
 
 /**
  * Right-anchored slide-in drawer for the full-screen Trip Review editor.
@@ -86,6 +94,7 @@ private val REVIEW_DRAWER_MAX_WIDTH: Dp = 372.dp
  * element is selected on the video) and for clip-level Review & Export tools.
  * Closes on outside scrim tap, rightward drag, the Close button, or system Back.
  */
+@Suppress("LongParameterList") // reusable right-hand slide-in drawer with optional inner scroll container
 @Composable
 internal fun ReviewSideDrawer(
     open: Boolean,
@@ -94,6 +103,7 @@ internal fun ReviewSideDrawer(
     scrimTag: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    scrollableContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -163,7 +173,12 @@ internal fun ReviewSideDrawer(
                     IntOffset((effectiveFraction * widthPx).roundToInt(), 0)
                 },
         ) {
-            ReviewDrawerSurface(title = title, onDismiss = onDismiss, content = content)
+            ReviewDrawerSurface(
+                title = title,
+                scrollableContent = scrollableContent,
+                onDismiss = onDismiss,
+                content = content,
+            )
         }
     }
 }
@@ -171,6 +186,7 @@ internal fun ReviewSideDrawer(
 @Composable
 private fun ReviewDrawerSurface(
     title: String,
+    scrollableContent: Boolean,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -180,53 +196,65 @@ private fun ReviewDrawerSurface(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .padding(start = 8.dp, end = 4.dp)
-                    .width(4.dp)
-                    .height(40.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.outline,
-                        shape = RoundedCornerShape(2.dp),
-                    ),
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val compactHeight = maxHeight < COMPACT_DRAWER_HEIGHT
+            val topPad = if (compactHeight) 6.dp else 12.dp
+            val bottomPad = if (compactHeight) 8.dp else 16.dp
+            val headerGap = if (compactHeight) 4.dp else 8.dp
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close drawer",
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp, end = 4.dp)
+                        .width(4.dp)
+                        .height(40.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(2.dp),
+                        ),
+                )
                 Column(
                     modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = 8.dp, end = 16.dp, top = topPad, bottom = bottomPad),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = if (compactHeight) Modifier.size(36.dp) else Modifier,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close drawer",
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(headerGap))
+                    val bodyModifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = content,
-                )
+                        .let { base ->
+                            if (scrollableContent) base.verticalScroll(rememberScrollState()) else base
+                        }
+                    Column(
+                        modifier = bodyModifier,
+                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp),
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -234,8 +262,13 @@ private fun ReviewDrawerSurface(
 
 private fun Modifier.reviewDrawerWidth(fraction: Float, maxWidth: Dp): Modifier =
     layout { measurable, constraints ->
+        val capDp = if (constraints.maxWidth > LANDSCAPE_STAGE_THRESHOLD.roundToPx()) {
+            REVIEW_DRAWER_LANDSCAPE_MAX_WIDTH
+        } else {
+            maxWidth
+        }
         val fractionPx = (constraints.maxWidth * fraction).roundToInt()
-        val targetWidth = minOf(fractionPx, maxWidth.roundToPx())
+        val targetWidth = minOf(fractionPx, capDp.roundToPx())
             .coerceIn(constraints.minWidth, constraints.maxWidth)
         val placeable = measurable.measure(
             constraints.copy(minWidth = targetWidth, maxWidth = targetWidth),

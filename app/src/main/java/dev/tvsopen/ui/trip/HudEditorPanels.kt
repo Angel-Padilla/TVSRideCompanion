@@ -17,18 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -58,11 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.tvsopen.protocol.Presentation
-import dev.tvsopen.protocol.RoninU368Signals
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
 import dev.tvsopen.protocol.SignalKind
-import dev.tvsopen.protocol.SignalStatus
 import dev.tvsopen.trip.BarStyle
 import dev.tvsopen.trip.ExportJobSnapshot
 import dev.tvsopen.trip.ExportMode
@@ -83,7 +78,6 @@ import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.ThresholdComparator
 import dev.tvsopen.trip.ThresholdMode
 import dev.tvsopen.trip.ThresholdVisualStyle
-import dev.tvsopen.trip.TripTimeline
 import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
 import java.util.Locale
@@ -184,9 +178,9 @@ private fun ElementHeaderRow(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val title = signal?.label ?: widget.signalId
-            val frameTag = signal?.let { PhoneGpsSignals.frameLabel(it.frameId) }
+            val categoryTag = signal?.let { classifySignalCategory(it).label }
             Text(
-                text = listOfNotNull(title, frameTag).joinToString(" · "),
+                text = listOfNotNull(title, categoryTag).joinToString(" · "),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -980,7 +974,6 @@ internal fun ExportStatusBanner(
     }
 }
 
-internal const val ADD_ELEMENT_SEARCH_TAG = "add_element_search"
 internal const val ELEMENT_INVERT_BOOLEAN_TAG = "element_invert_boolean_switch"
 internal const val ICON_ON_OPACITY_SLIDER_TAG = "element_icon_on_opacity_slider"
 internal const val ICON_OFF_OPACITY_SLIDER_TAG = "element_icon_off_opacity_slider"
@@ -989,185 +982,6 @@ internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
 internal const val MINIMAP_SHOW_AHEAD_TAG = "element_minimap_show_ahead_chip"
 internal const val MINIMAP_HIDE_AHEAD_TAG = "element_minimap_hide_ahead_chip"
-
-internal fun filterCatalogSignals(
-    catalog: SignalCatalog?,
-    selectedFrame: Int?,
-    query: String,
-    extraSignals: List<SignalDef> = emptyList(),
-): List<SignalDef> {
-    val combined = extraSignals + catalog?.signals.orEmpty()
-    val base = if (selectedFrame == null) {
-        combined
-    } else {
-        combined.filter { it.frameId == selectedFrame }
-    }
-    val tokens = query.trim().lowercase(Locale.ROOT).split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
-    return if (tokens.isEmpty()) {
-        base
-    } else {
-        base.filter { signal -> matchesAllTokens(signal, tokens) }
-    }
-}
-
-private fun matchesAllTokens(signal: SignalDef, tokens: List<String>): Boolean {
-    val frameLabel = PhoneGpsSignals.frameLabel(signal.frameId).lowercase(Locale.ROOT)
-    val compactFrame = frameLabel.replace(" ", "")
-    val kindAlias = if (signal.kind == SignalKind.FLAG) "flag boolean telltale icon" else signal.kind.name
-    val sourceAlias = when {
-        signal.id == PhoneGpsSignals.GPS_MINIMAP_ID ->
-            "gps gnss map minimap track radar route osm street phone"
-        signal.frameId == PhoneGpsSignals.GPS_FRAME_ID ->
-            "gps gnss satellite real ground phone"
-        else -> ""
-    }
-    val haystack = buildString {
-        append(signal.label.lowercase(Locale.ROOT)).append(' ')
-        append(signal.id.lowercase(Locale.ROOT)).append(' ')
-        append(frameLabel).append(' ').append(compactFrame).append(' ')
-        append(signal.unit?.lowercase(Locale.ROOT).orEmpty()).append(' ')
-        append(kindAlias.lowercase(Locale.ROOT)).append(' ')
-        append(sourceAlias)
-    }
-    return tokens.all(haystack::contains)
-}
-
-@Composable
-internal fun AddElementDialog(
-    catalog: SignalCatalog?,
-    timeline: TripTimeline?,
-    onPick: (SignalDef) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add HUD element") },
-        text = {
-            AddElementPickerContent(
-                catalog = catalog,
-                timeline = timeline,
-                onPick = { signal ->
-                    onPick(signal)
-                    onDismiss()
-                },
-            )
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun AddElementPickerContent(
-    catalog: SignalCatalog?,
-    timeline: TripTimeline?,
-    onPick: (SignalDef) -> Unit,
-    extraSignals: List<SignalDef> = PhoneGpsSignals.signals,
-) {
-    var selectedFrame by rememberSaveable { mutableStateOf<Int?>(null) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    val totalCount = extraSignals.size + (catalog?.signals?.size ?: 0)
-    val visibleSignals = remember(catalog, selectedFrame, searchQuery, extraSignals) {
-        filterCatalogSignals(catalog, selectedFrame, searchQuery, extraSignals)
-    }
-    LaunchedEffect(selectedFrame, searchQuery) {
-        listState.scrollToItem(0)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search signals…") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(ADD_ELEMENT_SEARCH_TAG),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = selectedFrame == null,
-                onClick = { selectedFrame = null },
-                label = { Text("All ($totalCount)") },
-            )
-            if (extraSignals.any { it.frameId == PhoneGpsSignals.GPS_FRAME_ID }) {
-                FilterChip(
-                    selected = selectedFrame == PhoneGpsSignals.GPS_FRAME_ID,
-                    onClick = { selectedFrame = PhoneGpsSignals.GPS_FRAME_ID },
-                    label = { Text(PhoneGpsSignals.GPS_FRAME_LABEL) },
-                )
-            }
-            for (frameId in catalog?.frameIds.orEmpty()) {
-                FilterChip(
-                    selected = selectedFrame == frameId,
-                    onClick = { selectedFrame = frameId },
-                    label = { Text(RoninU368Signals.frameLabel(frameId)) },
-                )
-            }
-        }
-        if (visibleSignals.isEmpty()) {
-            Text(
-                text = "No signals match \"$searchQuery\".",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(visibleSignals, key = { it.id }) { signal ->
-                    SignalPickerRow(signal, timeline?.sampleCount(signal.id) ?: 0) {
-                        onPick(signal)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SignalPickerRow(signal: SignalDef, sampleCount: Int, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = LocalTilePalette.current.neutral,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(signal.label, style = MaterialTheme.typography.titleSmall)
-                val meta = listOfNotNull(
-                    PhoneGpsSignals.frameLabel(signal.frameId),
-                    signal.unit,
-                    "Experimental".takeIf { signal.status == SignalStatus.EXPERIMENTAL },
-                ).joinToString(" · ")
-                Text(meta, style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = if (sampleCount > 0) "$sampleCount samples" else "No samples",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (sampleCount > 0) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
-    }
-}
 
 @Composable
 internal fun SyncAdjustmentDialog(
@@ -1422,8 +1236,6 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
 
 private const val PERCENT_SCALE = 100f
 private const val HALF_CIRCLE_DEG = 180f
-private const val PICKER_MAX_HEIGHT_DP = 360
 private const val PRESET_LIST_MAX_DP = 240
 private const val SMALL_SYNC_STEP_MS = 50L
 private const val LARGE_SYNC_STEP_MS = 500L
-private val WHITESPACE_REGEX = Regex("\\s+")
