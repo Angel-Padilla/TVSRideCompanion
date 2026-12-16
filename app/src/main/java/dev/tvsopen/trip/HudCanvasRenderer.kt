@@ -25,6 +25,7 @@ data class HudFrame(
 data class HudTextStyle(
     val textArgb: Int = HudCanvasRenderer.COLOR_LABEL,
     val valueArgb: Int = HudCanvasRenderer.COLOR_VALUE,
+    val unitArgb: Int = textArgb,
 )
 
 /**
@@ -38,16 +39,21 @@ data class HudTextStyle(
  * Single-threaded per instance (reuses [Paint], [RectF], [Path], and style
  * sub-renderers to avoid per-frame allocations during playback and encoding).
  */
+@Suppress("TooManyFunctions") // top-level Canvas dispatcher across all HUD widget presentations and Design Packs
 class HudCanvasRenderer(
     tileStore: OsmTileStore? = null,
+    var designPackStore: HudDesignPackStore? = null,
     onTileLoaded: (() -> Unit)? = null,
 ) {
     private val cardRect = RectF()
     private val iconRect = RectF()
+    private val customBarTrackRect = RectF()
+    private val cardClipPath = Path()
     private val iconScratchPath = Path()
     private val gaugeRenderer = HudGaugeRenderer()
     private val barRenderer = HudBarRenderer()
     private val thresholdRenderer = HudThresholdRenderer()
+    private val packRenderer = HudPackElementRenderer()
     private val miniMapRenderer = HudMiniMapRenderer(tileStore = tileStore, onTileLoaded = onTileLoaded)
 
     private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -163,16 +169,51 @@ class HudCanvasRenderer(
             canvas.saveLayerAlpha(-halfW, -halfH, halfW, halfH, alpha)
         }
 
-        cardRect.set(-halfW, -halfH, halfW, halfH)
-        drawCardBackground(canvas, w, h, widget.backgroundOpacity)
-        canvas.clipRect(cardRect)
+        val activePack = designPackStore?.resolvePack(frame.layout.designPackId, widget.designPackId)
+        val packStyle = activePack?.resolveStyle(signal, widget.presentation)
 
-        val textStyle = resolveTextStyle(widget)
+        cardRect.set(-halfW, -halfH, halfW, halfH)
+        val cornerRadius = drawCardBackground(canvas, w, h, widget.backgroundOpacity, packStyle?.card)
+        if (cornerRadius > 0f && packStyle != null) {
+            cardClipPath.reset()
+            cardClipPath.addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW)
+            canvas.clipPath(cardClipPath)
+        } else {
+            canvas.clipRect(cardRect)
+        }
+
+        val textStyle = resolveTextStyle(widget, packStyle)
+        dispatchWidgetPresentation(canvas, w, h, frame, widget, signal, raw, reading, textStyle, packStyle)
+        if (showLostFrameMark) {
+            drawLostFrameCornerMark(canvas, w, h)
+        }
+
+        canvas.restoreToCount(saveCount)
+    }
+
+    @Suppress("LongParameterList") // dispatches active widget presentation after clipping and alpha layer setup
+    private fun dispatchWidgetPresentation(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        frame: HudFrame,
+        widget: HudWidget,
+        signal: SignalDef,
+        raw: Long?,
+        reading: FormattedHudReading,
+        textStyle: HudTextStyle,
+        packStyle: HudResolvedElementStyle?,
+    ) {
         when (widget.presentation) {
-            Presentation.VALUE -> drawValueCard(canvas, w, h, reading, textStyle)
-            Presentation.GAUGE -> gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle, textStyle)
-            Presentation.BAR -> barRenderer.draw(canvas, w, h, reading, widget.barStyle, textStyle)
-            Presentation.THRESHOLD -> thresholdRenderer.draw(canvas, w, h, signal, raw, widget)
+            Presentation.VALUE -> if (packStyle != null) {
+                packRenderer.drawSlots(canvas, w, h, reading, textStyle, packStyle)
+            } else {
+                drawValueCard(canvas, w, h, reading, textStyle)
+            }
+            Presentation.GAUGE -> drawGaugePresentation(canvas, w, h, reading, widget, textStyle, packStyle)
+            Presentation.BAR -> drawBarPresentation(canvas, w, h, reading, widget, textStyle, packStyle)
+            Presentation.THRESHOLD ->
+                thresholdRenderer.draw(canvas, w, h, signal, raw, widget, packStyle, packRenderer)
             Presentation.MINIMAP -> miniMapRenderer.draw(
                 canvas = canvas,
                 w = w,
@@ -190,6 +231,7 @@ class HudCanvasRenderer(
                 widget = widget,
                 active = reading.indicatorActive == true,
                 applyStateOpacity = true,
+                packStyle = packStyle,
             )
             Presentation.EPHEMERAL -> drawBooleanIconCard(
                 canvas = canvas,
@@ -199,13 +241,9 @@ class HudCanvasRenderer(
                 widget = widget,
                 active = true,
                 applyStateOpacity = false,
+                packStyle = packStyle,
             )
         }
-        if (showLostFrameMark) {
-            drawLostFrameCornerMark(canvas, w, h)
-        }
-
-        canvas.restoreToCount(saveCount)
     }
 
     private fun drawLostFrameCornerMark(canvas: Canvas, w: Float, h: Float) {
@@ -225,22 +263,133 @@ class HudCanvasRenderer(
         )
     }
 
-    private fun drawCardBackground(canvas: Canvas, w: Float, h: Float, backgroundOpacity: Float) {
-        val bgFraction = backgroundOpacity.coerceIn(0f, 1f)
-        if (bgFraction <= 0f) return
+    @Suppress("LongParameterList") // dispatches radial Gauge rendering with optional Design Pack palette & slot layout
+    private fun drawGaugePresentation(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        reading: FormattedHudReading,
+        widget: HudWidget,
+        textStyle: HudTextStyle,
+        packStyle: HudResolvedElementStyle?,
+    ) {
+        if (packStyle == null) {
+            gaugeRenderer.draw(canvas, w, h, reading, widget.gaugeStyle, textStyle)
+            return
+        }
+        val palette = buildGaugePalette(packStyle.gauge)
+        val usePackSlots = packStyle.explicitElementLayout &&
+            packStyle.layout?.mode == HudInnerLayoutMode.PERCENTAGE
+        gaugeRenderer.draw(
+            canvas = canvas,
+            w = w,
+            h = h,
+            reading = reading,
+            style = widget.gaugeStyle,
+            textStyle = textStyle,
+            palette = palette,
+            drawBuiltInText = !usePackSlots,
+            typefaces = packStyle.typefaces,
+        )
+        if (usePackSlots) {
+            packRenderer.drawSlots(canvas, w, h, reading, textStyle, packStyle)
+        }
+    }
+
+    private fun buildGaugePalette(gp: HudGaugeThemePatch): GaugePalette = GaugePalette(
+        trackArgb = gp.trackArgb ?: COLOR_GAUGE_TRACK,
+        accentArgb = gp.accentArgb ?: COLOR_PRIMARY_ACCENT,
+        redlineArgb = gp.redlineArgb ?: COLOR_REDLINE,
+        needleArgb = gp.needleArgb,
+        tickMajorArgb = gp.tickMajorArgb ?: COLOR_VALUE,
+        tickMinorArgb = gp.tickMinorArgb ?: COLOR_LABEL,
+        redlineFraction = gp.redlineFraction ?: GaugePalette.DEFAULT_GAUGE_REDLINE_FRACTION,
+        strokeFractionOverride = gp.strokePct?.let { (it / PCT_SCALE).coerceIn(MIN_STROKE_FRAC, MAX_STROKE_FRAC) },
+        centerXOffsetFraction = gp.centerXPct?.let { (it - HALF_PCT) / PCT_SCALE } ?: 0f,
+        centerYOffsetOverride = gp.centerYPct?.let { (it - HALF_PCT) / PCT_SCALE },
+        radiusScale = gp.radiusScale ?: 1f,
+    )
+
+    @Suppress("LongParameterList") // dispatches directional Bar rendering with optional Design Pack palette & track box
+    private fun drawBarPresentation(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        reading: FormattedHudReading,
+        widget: HudWidget,
+        textStyle: HudTextStyle,
+        packStyle: HudResolvedElementStyle?,
+    ) {
+        if (packStyle == null) {
+            barRenderer.draw(
+                canvas = canvas,
+                w = w,
+                h = h,
+                reading = reading,
+                style = widget.barStyle,
+                direction = widget.barDirection,
+                textStyle = textStyle,
+            )
+            return
+        }
+        val bp = packStyle.bar
+        val palette = BarPalette(
+            trackArgb = bp.trackArgb ?: COLOR_GAUGE_TRACK,
+            accentArgb = bp.accentArgb ?: COLOR_PRIMARY_ACCENT,
+            redlineArgb = bp.redlineArgb ?: COLOR_REDLINE,
+            tickMajorArgb = bp.tickMajorArgb ?: COLOR_LABEL,
+            redlineFraction = bp.redlineFraction ?: BarPalette.DEFAULT_BAR_REDLINE_FRACTION,
+            segmentCount = bp.segmentCount ?: BarPalette.DEFAULT_SEGMENT_COUNT,
+        )
+        val customBox = bp.trackBoxPct?.toWidgetLocalRect(w, h, customBarTrackRect)
+        val usePackSlots = customBox != null ||
+            (packStyle.explicitElementLayout && packStyle.layout?.mode == HudInnerLayoutMode.PERCENTAGE)
+        barRenderer.draw(
+            canvas = canvas,
+            w = w,
+            h = h,
+            reading = reading,
+            style = widget.barStyle,
+            direction = widget.barDirection,
+            textStyle = textStyle,
+            palette = palette,
+            customTrackBounds = customBox,
+            drawBuiltInText = !usePackSlots,
+            typefaces = packStyle.typefaces,
+        )
+        if (usePackSlots) {
+            packRenderer.drawSlots(canvas, w, h, reading, textStyle, packStyle)
+        }
+    }
+
+    private fun drawCardBackground(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        backgroundOpacity: Float,
+        cardPatch: HudCardThemePatch? = null,
+    ): Float {
         val shortSide = min(w, h)
-        val radius = shortSide * CORNER_FRACTION
-        val fillAlpha = (CARD_FILL_BASE_ALPHA * bgFraction).roundToInt()
-        val borderAlpha = (CARD_BORDER_BASE_ALPHA * bgFraction).roundToInt()
-        if (fillAlpha > 0) {
-            cardFillPaint.color = withAlpha(COLOR_CARD_FILL, fillAlpha)
+        val cornerFrac = cardPatch?.cornerRadiusPct?.let { (it / PCT_SCALE).coerceIn(0f, HALF_FRAC) } ?: CORNER_FRACTION
+        val radius = shortSide * cornerFrac
+        val bgFraction = backgroundOpacity.coerceIn(0f, 1f)
+        if (bgFraction <= 0f) return radius
+
+        val fillBase = cardPatch?.fillArgb ?: COLOR_CARD_FILL
+        val borderBase = cardPatch?.borderArgb ?: COLOR_CARD_BORDER
+        val fillColor = scaleColorAlpha(fillBase, bgFraction)
+        val borderColor = scaleColorAlpha(borderBase, bgFraction)
+        if ((fillColor ushr ALPHA_SHIFT) != 0) {
+            cardFillPaint.color = fillColor
             canvas.drawRoundRect(cardRect, radius, radius, cardFillPaint)
         }
-        if (borderAlpha > 0) {
-            cardStrokePaint.strokeWidth = max(1f, shortSide * BORDER_FRACTION)
-            cardStrokePaint.color = withAlpha(COLOR_CARD_BORDER, borderAlpha)
+        val borderFrac = cardPatch?.borderWidthPct?.let { (it / PCT_SCALE).coerceAtLeast(0f) } ?: BORDER_FRACTION
+        if (borderFrac > 0f && (borderColor ushr ALPHA_SHIFT) != 0) {
+            cardStrokePaint.strokeWidth = max(1f, shortSide * borderFrac)
+            cardStrokePaint.color = borderColor
             canvas.drawRoundRect(cardRect, radius, radius, cardStrokePaint)
         }
+        return radius
     }
 
     @Suppress("LongParameterList") // internal helper drawing one boolean telltale icon inside widget space
@@ -252,23 +401,32 @@ class HudCanvasRenderer(
         widget: HudWidget,
         active: Boolean,
         applyStateOpacity: Boolean,
+        packStyle: HudResolvedElementStyle? = null,
     ) {
-        val icon = HudBooleanIcons.iconFor(signal.id, signal.label)
         val baseColor = if (active) {
-            HudBooleanIcons.resolveOnColor(signal.id, signal.label, widget.onColorArgb)
+            widget.onColorArgb ?: packStyle?.onColorArgb
+                ?: HudBooleanIcons.defaultOnColorFor(signal.id, signal.label)
         } else {
-            HudBooleanIcons.resolveOffColor(signal.id, widget.offColorArgb)
+            widget.offColorArgb ?: packStyle?.offColorArgb
+                ?: HudBooleanIcons.defaultOffColorFor(signal.id)
         }
         val stateOpacity = when {
             !applyStateOpacity -> 1f
             active -> widget.iconOnOpacity
             else -> widget.iconOffOpacity
         }
-        val colorArgb = scaleColorAlpha(baseColor, stateOpacity)
-        if ((colorArgb ushr ALPHA_SHIFT) == 0) return
         val padX = w * ICON_PAD_FRACTION
         val padY = h * ICON_PAD_FRACTION
         iconRect.set(-w / 2f + padX, -h / 2f + padY, w / 2f - padX, h / 2f - padY)
+
+        val customSvg = if (active) packStyle?.iconOn else (packStyle?.iconOff ?: packStyle?.iconOn)
+        if (customSvg != null) {
+            packRenderer.drawPackSvgIcon(canvas, iconRect, customSvg, scaleColorAlpha(baseColor, 1f), stateOpacity)
+            return
+        }
+        val colorArgb = scaleColorAlpha(baseColor, stateOpacity)
+        if ((colorArgb ushr ALPHA_SHIFT) == 0) return
+        val icon = HudBooleanIcons.iconFor(signal.id, signal.label)
         HudBooleanIcons.drawIcon(canvas, icon, iconRect, colorArgb, iconPaint, iconScratchPath)
     }
 
@@ -337,8 +495,6 @@ class HudCanvasRenderer(
         internal const val COLOR_LAMP_ON = 0xFF05B169.toInt()
         internal const val COLOR_LAMP_OFF = 0xFF475569.toInt()
 
-        private const val CARD_FILL_BASE_ALPHA = 0xD9
-        private const val CARD_BORDER_BASE_ALPHA = 0x66
         private const val RGB_MASK = 0x00FFFFFF
         private const val ALPHA_SHIFT = 24
         private const val FULL_ALPHA = 255
@@ -356,6 +512,11 @@ class HudCanvasRenderer(
         private const val VALUE_HEIGHT_FRACTION = 0.44f
         private const val UNIT_TO_VALUE_RATIO = 0.42f
         private const val UNIT_GAP_RATIO = 0.14f
+        private const val PCT_SCALE = 100f
+        private const val HALF_PCT = 50f
+        private const val HALF_FRAC = 0.5f
+        private const val MIN_STROKE_FRAC = 0.015f
+        private const val MAX_STROKE_FRAC = 0.25f
 
         val textColorPalette: List<HudColorSwatch> = listOf(
             HudColorSwatch("steel", "Steel", COLOR_LABEL),
@@ -382,10 +543,19 @@ class HudCanvasRenderer(
             HudColorSwatch("violet", "Violet", HudBooleanIcons.COLOR_ON_VIOLET),
         )
 
-        internal fun resolveTextStyle(widget: HudWidget): HudTextStyle = HudTextStyle(
-            textArgb = scaleColorAlpha(widget.textColorArgb ?: COLOR_LABEL, widget.textOpacity),
-            valueArgb = scaleColorAlpha(widget.valueColorArgb ?: COLOR_VALUE, widget.valueOpacity),
-        )
+        internal fun resolveTextStyle(
+            widget: HudWidget,
+            packStyle: HudResolvedElementStyle? = null,
+        ): HudTextStyle {
+            val baseLabel = widget.textColorArgb ?: packStyle?.typefaces?.label?.defaultColorArgb ?: COLOR_LABEL
+            val baseValue = widget.valueColorArgb ?: packStyle?.typefaces?.value?.defaultColorArgb ?: COLOR_VALUE
+            val baseUnit = widget.textColorArgb ?: packStyle?.typefaces?.unit?.defaultColorArgb ?: baseLabel
+            return HudTextStyle(
+                textArgb = scaleColorAlpha(baseLabel, widget.textOpacity),
+                valueArgb = scaleColorAlpha(baseValue, widget.valueOpacity),
+                unitArgb = scaleColorAlpha(baseUnit, widget.textOpacity),
+            )
+        }
 
         internal fun scaleColorAlpha(argb: Int, opacity: Float): Int {
             val baseAlpha = (argb ushr ALPHA_SHIFT) and FULL_ALPHA

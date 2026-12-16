@@ -58,6 +58,7 @@ import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.SignalCatalog
 import dev.tvsopen.protocol.SignalDef
 import dev.tvsopen.protocol.SignalKind
+import dev.tvsopen.trip.BarDirection
 import dev.tvsopen.trip.BarStyle
 import dev.tvsopen.trip.ExportJobSnapshot
 import dev.tvsopen.trip.ExportMode
@@ -66,6 +67,7 @@ import dev.tvsopen.trip.GaugeStyle
 import dev.tvsopen.trip.HudBooleanIcons
 import dev.tvsopen.trip.HudCanvasRenderer
 import dev.tvsopen.trip.HudColorSwatch
+import dev.tvsopen.trip.HudDesignPackSummary
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.MiniMapCameraMode
@@ -84,16 +86,19 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
+@Suppress("LongParameterList") // displays full editing form for one selected HUD widget
 @Composable
 internal fun SelectedElementPanel(
     widget: HudWidget,
     signal: SignalDef?,
     callbacks: WidgetEditCallbacks,
     embedded: Boolean = false,
+    designPacks: List<HudDesignPackSummary> = emptyList(),
+    layoutDesignPackId: String? = null,
 ) {
     if (embedded) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectedElementFields(widget, signal, callbacks)
+            SelectedElementFields(widget, signal, callbacks, designPacks, layoutDesignPackId)
         }
     } else {
         Surface(
@@ -103,7 +108,7 @@ internal fun SelectedElementPanel(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectedElementFields(widget, signal, callbacks)
+                SelectedElementFields(widget, signal, callbacks, designPacks, layoutDesignPackId)
             }
         }
     }
@@ -114,9 +119,19 @@ private fun SelectedElementFields(
     widget: HudWidget,
     signal: SignalDef?,
     callbacks: WidgetEditCallbacks,
+    designPacks: List<HudDesignPackSummary>,
+    layoutDesignPackId: String?,
 ) {
     ElementHeaderRow(signal, widget, callbacks)
     PresentationRow(widget, signal, callbacks.onUpdate)
+    if (widget.presentation != Presentation.MINIMAP) {
+        ElementDesignPackSelector(
+            packs = designPacks,
+            layoutPackId = layoutDesignPackId,
+            widgetPackId = widget.designPackId,
+            onSelectWidgetPack = { nextPackId -> callbacks.onUpdate { it.copy(designPackId = nextPackId) } },
+        )
+    }
     val isBooleanWidget = signal?.kind == SignalKind.FLAG ||
         widget.presentation == Presentation.ICON ||
         widget.presentation == Presentation.EPHEMERAL
@@ -291,6 +306,9 @@ private fun PresentationDetailsSection(
         Presentation.BAR -> {
             BarStyleRow(widget.barStyle) { next ->
                 onUpdate { it.copy(barStyle = next) }
+            }
+            BarDirectionRow(widget.barDirection) { next ->
+                onUpdate { it.copy(barDirection = next) }
             }
             TextAndValueAppearanceSection(widget, onUpdate)
         }
@@ -646,6 +664,26 @@ private fun BarStyleRow(selected: BarStyle, onSelect: (BarStyle) -> Unit) {
                 selected = selected == style,
                 onClick = { onSelect(style) },
                 label = { Text(style.label) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BarDirectionRow(selected: BarDirection, onSelect: (BarDirection) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Direction:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (dir in BarDirection.entries) {
+            FilterChip(
+                selected = selected == dir,
+                onClick = { onSelect(dir) },
+                label = { Text(dir.label) },
+                modifier = Modifier.testTag("bar_direction_${dir.id}"),
             )
         }
     }
@@ -1211,7 +1249,7 @@ private fun AddedElementRow(
 internal fun summarizeWidgetMeta(widget: HudWidget): String {
     val presentationText = when (widget.presentation) {
         Presentation.GAUGE -> "Gauge (${widget.gaugeStyle.label})"
-        Presentation.BAR -> "Bar (${widget.barStyle.label})"
+        Presentation.BAR -> "Bar (${widget.barStyle.label} · ${widget.barDirection.label})"
         Presentation.MINIMAP ->
             "Mini-map (${widget.miniMapStyle.label} · ${widget.miniMapCamera.label})"
         Presentation.THRESHOLD -> {
@@ -1227,6 +1265,7 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
     }
     return listOfNotNull(
         presentationText,
+        widget.designPackId?.let { "Pack: $it" },
         "Ahead hidden".takeIf { widget.presentation == Presentation.MINIMAP && !widget.miniMapShowAhead },
         "Inverted".takeIf { widget.invertBoolean },
         "No BG".takeIf { widget.backgroundOpacity <= 0f },

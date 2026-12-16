@@ -80,6 +80,7 @@ import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.DataframeFormat
 import dev.tvsopen.trip.ExportMode
 import dev.tvsopen.trip.HudCanvasRenderer
+import dev.tvsopen.trip.HudDesignPackStore
 import dev.tvsopen.trip.HudFrame
 import dev.tvsopen.trip.HudWidget
 import dev.tvsopen.trip.PhoneGpsSignals
@@ -128,6 +129,7 @@ internal class ReviewToolActions(
     val onExportDataframes: (DataframeFormat) -> Unit,
     val onCancelExport: () -> Unit,
     val onRetryExport: () -> Unit,
+    val designPackActions: DesignPackActions = DesignPackActions(),
 )
 
 private enum class PendingDocAction { ORIGINAL, WITH_HUD, RETRY }
@@ -156,6 +158,13 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     var activeDrawer by rememberSaveable { mutableStateOf(ReviewDrawer.NONE) }
     val triggerExport = rememberExportTrigger(tripId, controller)
     val triggerDataframes = rememberDataframeExportTrigger(tripId, controller)
+    val packActions = rememberDesignPackActions(
+        controller = controller,
+        onOpenPacksDrawer = {
+            chromeVisible = true
+            activeDrawer = ReviewDrawer.DESIGN_PACKS
+        },
+    )
 
     LaunchedEffect(state.selectedWidgetId) {
         if (state.selectedWidgetId == null && activeDrawer == ReviewDrawer.ELEMENT_OPTIONS) {
@@ -206,6 +215,7 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
             activeDrawer = ReviewDrawer.NONE
             triggerExport(PendingDocAction.RETRY, state.export?.mode ?: ExportMode.WITH_HUD)
         },
+        designPackActions = packActions,
     )
 
     ReviewMainContent(
@@ -463,6 +473,7 @@ internal fun ReviewInteractiveChrome(
     val elementDrawerOpen = activeDrawer == ReviewDrawer.ELEMENT_OPTIONS
     val elementsDrawerOpen = activeDrawer == ReviewDrawer.ADDED_ELEMENTS
     val addDrawerOpen = activeDrawer == ReviewDrawer.ADD_ELEMENT
+    val packsDrawerOpen = activeDrawer == ReviewDrawer.DESIGN_PACKS
     val toolsDrawerOpen = activeDrawer == ReviewDrawer.TOOLS
 
     Box(Modifier.fillMaxSize()) {
@@ -503,6 +514,8 @@ internal fun ReviewInteractiveChrome(
                     signal = drawerSignal,
                     callbacks = elementCallbacksFor(activeWidget.id),
                     embedded = true,
+                    designPacks = state.designPacks,
+                    layoutDesignPackId = state.layout.designPackId,
                 )
             }
         }
@@ -536,6 +549,24 @@ internal fun ReviewInteractiveChrome(
                 timeline = state.timeline,
                 onPick = toolActions.onPickElement,
                 modifier = Modifier.fillMaxSize(),
+            )
+        }
+        ReviewSideDrawer(
+            open = packsDrawerOpen,
+            title = "Design packs",
+            drawerTag = REVIEW_PACKS_DRAWER_TAG,
+            scrimTag = REVIEW_PACKS_SCRIM_TAG,
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
+        ) {
+            DesignPacksDrawerContent(
+                packs = state.designPacks,
+                activePackId = state.layout.designPackId,
+                statusMessage = state.packMessage,
+                statusIsError = state.packError,
+                onSelectPack = toolActions.designPackActions.onSelectLayoutPack,
+                onImportPack = toolActions.designPackActions.onImportPack,
+                onExportSamplePack = toolActions.designPackActions.onExportSamplePack,
+                onDeletePack = toolActions.designPackActions.onDeletePack,
             )
         }
         ReviewSideDrawer(
@@ -777,6 +808,19 @@ private fun ReviewToolsDrawerContent(
         Text("Presets")
     }
     OutlinedButton(
+        onClick = actions.designPackActions.onOpenPacksDrawer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(REVIEW_PACKS_BUTTON_TAG),
+    ) {
+        Icon(Icons.Filled.Layers, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        val activePackName = state.layout.designPackId?.let { id ->
+            state.designPacks.firstOrNull { it.id == id }?.name ?: id
+        }
+        Text(if (activePackName != null) "Design packs ($activePackName)" else "Design packs")
+    }
+    OutlinedButton(
         onClick = actions.onOpenSync,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -914,6 +958,7 @@ private fun VideoEditorStage(
     val renderer = remember(ctx) {
         HudCanvasRenderer(
             tileStore = OsmTileStore.shared(ctx),
+            designPackStore = HudDesignPackStore.shared(ctx),
             onTileLoaded = { mainHandler.post { tileGeneration++ } },
         )
     }
@@ -964,7 +1009,7 @@ private fun VideoEditorStage(
             )
         }
         Canvas(Modifier.fillMaxSize()) {
-            if (tileGeneration >= 0) {
+            if (tileGeneration + state.packGeneration >= 0) {
                 renderer.renderInViewport(
                     canvas = drawContext.canvas.nativeCanvas,
                     viewport = viewport,

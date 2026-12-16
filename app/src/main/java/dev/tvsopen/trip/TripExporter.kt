@@ -67,8 +67,9 @@ internal class HudBitmapOverlay(
     private val request: TripExportRequest,
     private val layout: HudLayout = request.layoutSnapshot,
     tileStore: OsmTileStore? = null,
+    designPackStore: HudDesignPackStore? = null,
 ) : BitmapOverlay() {
-    private val renderer = HudCanvasRenderer(tileStore = tileStore)
+    private val renderer = HudCanvasRenderer(tileStore = tileStore, designPackStore = designPackStore)
     private val clock = resolveTripClock(request.manifest, request.journal, layout.hudDelayMs)
     private val monoStartNs = request.journal?.header?.monoStartNs ?: 0L
     private var frameWidth = (request.manifest.video?.orientedWidth ?: DEFAULT_EXPORT_W).coerceAtLeast(MIN_DIM)
@@ -246,7 +247,12 @@ object TripExporter {
             Log.i(TAG, "prefetched $cached/${neededTiles.size} OSM tiles for export ${job.jobId}")
         }
         val tempFile = File(request.files.dir, "export-${job.jobId}.tmp.mp4")
-        val overlay = HudBitmapOverlay(request = request, layout = job.layout, tileStore = tileStore)
+        val overlay = HudBitmapOverlay(
+            request = request,
+            layout = job.layout,
+            tileStore = tileStore,
+            designPackStore = HudDesignPackStore.shared(app),
+        )
         try {
             runTransformer(app, source, tempFile, overlay) { encodePct ->
                 val scaled = (encodePct * MAX_ENCODE_PROGRESS) / FULL_PROGRESS

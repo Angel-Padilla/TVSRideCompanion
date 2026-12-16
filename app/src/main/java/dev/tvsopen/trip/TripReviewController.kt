@@ -39,6 +39,7 @@ class TripReviewController(
     val tripId: String,
     private val store: TripStore = TripStore(File(context.applicationContext.filesDir, "trips")),
     private val presetStore: HudPresetStore = HudPresetStore(File(context.applicationContext.filesDir, "trips")),
+    private val designPackStore: HudDesignPackStore = HudDesignPackStore.shared(context),
 ) : Closeable {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -58,6 +59,10 @@ class TripReviewController(
         val timeline: TripTimeline? = null,
         val layout: HudLayout = HudLayout(),
         val presets: List<HudPreset> = emptyList(),
+        val designPacks: List<HudDesignPackSummary> = emptyList(),
+        val packGeneration: Int = 0,
+        val packMessage: String? = null,
+        val packError: Boolean = false,
         val selectedWidgetId: String? = null,
         val isPlaying: Boolean = false,
         val positionUs: Long = 0L,
@@ -210,6 +215,90 @@ class TripReviewController(
         }
     }
 
+    fun setLayoutDesignPack(packId: String?) {
+        mutateLayout { it.withDesignPack(packId) }
+    }
+
+    fun importDesignPack(uri: Uri) {
+        _state.update { it.copy(packMessage = "Importing design pack…", packError = false) }
+        scope.launch {
+            val result = designPackStore.importFromUri(app, uri)
+            val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            result.fold(
+                onSuccess = { summary ->
+                    mutateLayout { it.withDesignPack(summary.id) }
+                    _state.update {
+                        it.copy(
+                            designPacks = refreshed,
+                            packGeneration = designPackStore.generation,
+                            packMessage = "Imported \"${summary.name}\"",
+                            packError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            designPacks = refreshed,
+                            packMessage = "Pack import failed: ${err.message}",
+                            packError = true,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun deleteDesignPack(packId: String) {
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) { designPackStore.deletePack(packId) }
+            val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            if (deleted) {
+                if (_state.value.layout.designPackId == packId) {
+                    mutateLayout { it.withDesignPack(null) }
+                }
+                for (w in _state.value.layout.widgets) {
+                    if (w.designPackId == packId) {
+                        mutateLayout { it.updateWidget(w.id) { cw -> cw.copy(designPackId = null) } }
+                    }
+                }
+            }
+            _state.update {
+                it.copy(
+                    designPacks = refreshed,
+                    packGeneration = designPackStore.generation,
+                    packMessage = if (deleted) "Removed pack \"$packId\"" else null,
+                    packError = false,
+                )
+            }
+        }
+    }
+
+    fun exportSampleDesignPack(uri: Uri) {
+        _state.update { it.copy(packMessage = "Exporting sample .hudpack…", packError = false) }
+        scope.launch {
+            val result = HudDesignPackTemplate.exportSampleToUri(app, uri)
+            result.fold(
+                onSuccess = {
+                    _state.update {
+                        it.copy(
+                            packMessage = "Exported sample .hudpack template",
+                            packError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            packMessage = "Sample export failed: ${err.message}",
+                            packError = true,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     /** Snapshot current settings and start one export job (`Export original` or `Export with HUD`). */
     fun startExport(mode: ExportMode, targetDocumentUri: Uri? = null) {
         val s = _state.value
@@ -336,6 +425,7 @@ class TripReviewController(
             runCatching { store.saveHud(files, it) }
         }
         val presets = presetStore.listAll(catalog, isPortrait)
+        val packs = designPackStore.listSummaries()
         val lastExport = ExportJobStore.recoverIfInterrupted(files)
         return State(
             loading = false,
@@ -346,6 +436,8 @@ class TripReviewController(
             timeline = timeline,
             layout = layout,
             presets = presets,
+            designPacks = packs,
+            packGeneration = designPackStore.generation,
             export = lastExport,
         )
     }

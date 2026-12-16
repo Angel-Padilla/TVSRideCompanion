@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.tvsopen.protocol.Presentation
 import dev.tvsopen.protocol.RoninU368Signals
+import dev.tvsopen.trip.BarDirection
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.HudBooleanIcons
+import dev.tvsopen.trip.HudDesignPackSummary
 import dev.tvsopen.trip.HudLayout
 import dev.tvsopen.trip.HudPresets
 import dev.tvsopen.trip.MiniMapCameraMode
@@ -96,11 +98,14 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithTag(REVIEW_ELEMENT_DRAWER_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("Bar").assertIsDisplayed()
 
-        // Switching to Bar presentation inside the drawer updates widget state without closing the drawer.
+        // Switching to Bar presentation inside the drawer updates widget state and exposes 4-way Bar directions.
         composeRule.onNodeWithText("Bar").performClick()
         composeRule.onNodeWithTag(REVIEW_ELEMENT_DRAWER_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("Segments").assertIsDisplayed()
-        assertEquals(Presentation.BAR, latestLayout?.orderedWidgets()?.first()?.presentation)
+        composeRule.onNodeWithTag("bar_direction_btt").performScrollTo().performClick()
+        val barWidget = latestLayout?.orderedWidgets()?.first()
+        assertEquals(Presentation.BAR, barWidget?.presentation)
+        assertEquals(BarDirection.BOTTOM_TO_TOP, barWidget?.barDirection)
 
         // Clicking outside on the left edge of the scrim dismisses the drawer.
         composeRule.onNodeWithTag(REVIEW_ELEMENT_SCRIM_TAG).performTouchInput {
@@ -407,12 +412,52 @@ class TripReviewDrawerTest {
         composeRule.onNodeWithTag(MINIMAP_SHOW_AHEAD_TAG).performScrollTo().performClick()
         assertTrue(requireNotNull(latestLayout?.widget("map-w")).miniMapShowAhead)
     }
+
+    @Test
+    fun designPacksDrawerAppliesLayoutPackExportsSampleAndAllowsPerElementPackOverride() {
+        var latestLayout: HudLayout? = null
+        var sampleExportClicks = 0
+        val packs = listOf(
+            HudDesignPackSummary("rally-cyber", "Rally Cyber", author = "Angel", version = "1.0"),
+            HudDesignPackSummary("amber-retro", "Amber Retro", author = "Angel", version = "1.2"),
+        )
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(
+                    designPacks = packs,
+                    onExportSamplePack = { sampleExportClicks++ },
+                ) { latestLayout = it }
+            }
+        }
+
+        // Open Review & export -> open Design packs drawer -> export sample & select Rally Cyber for layout.
+        composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithTag(REVIEW_PACKS_BUTTON_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(REVIEW_PACKS_DRAWER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(EXPORT_SAMPLE_PACK_BUTTON_TAG).performClick()
+        assertEquals(1, sampleExportClicks)
+
+        composeRule.onNodeWithTag("design_pack_row_rally-cyber").performClick()
+        assertEquals("rally-cyber", latestLayout?.designPackId)
+
+        // Close Design packs drawer, select Speed element -> override just Speed to Amber Retro or Default.
+        composeRule.onNodeWithContentDescription("Close drawer").performClick()
+        composeRule.onNodeWithTag(SIMULATE_SELECT_SPEED_TAG).performClick()
+        composeRule.onNodeWithText("Layout (Rally Cyber)").assertIsDisplayed()
+        composeRule.onNodeWithTag("element_pack_amber-retro").performClick()
+        assertEquals("amber-retro", latestLayout?.orderedWidgets()?.first()?.designPackId)
+
+        composeRule.onNodeWithTag("element_pack_default").performClick()
+        assertEquals("default", latestLayout?.orderedWidgets()?.first()?.designPackId)
+    }
 }
 
 @Composable
 private fun ReviewOverlayHarness(
     initialLayout: HudLayout? = null,
     includeStage: Boolean = false,
+    designPacks: List<HudDesignPackSummary> = emptyList(),
+    onExportSamplePack: () -> Unit = {},
     onLayoutChanged: (HudLayout) -> Unit,
 ) {
     val catalog = remember { RoninU368Signals.catalog }
@@ -450,6 +495,7 @@ private fun ReviewOverlayHarness(
             skippedLines = 0,
         ),
         layout = layout,
+        designPacks = designPacks,
         selectedWidgetId = selectedId,
         durationUs = 60_000_000L,
     )
@@ -565,6 +611,17 @@ private fun ReviewOverlayHarness(
                 onExportDataframes = {},
                 onCancelExport = {},
                 onRetryExport = {},
+                designPackActions = DesignPackActions(
+                    onOpenPacksDrawer = {
+                        chromeVisible = true
+                        activeDrawer = ReviewDrawer.DESIGN_PACKS
+                    },
+                    onSelectLayoutPack = { packId ->
+                        layout = layout.withDesignPack(packId)
+                        onLayoutChanged(layout)
+                    },
+                    onExportSamplePack = onExportSamplePack,
+                ),
             ),
         )
     }

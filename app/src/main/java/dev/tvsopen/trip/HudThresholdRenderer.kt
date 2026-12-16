@@ -157,13 +157,18 @@ internal object HudThresholdEvaluator {
         }
     }
 
-    fun activeColorArgb(widget: HudWidget, state: ThresholdState): Int = when (widget.thresholdMode) {
+    fun activeColorArgb(
+        widget: HudWidget,
+        state: ThresholdState,
+        packStyle: HudResolvedElementStyle? = null,
+    ): Int = when (widget.thresholdMode) {
         ThresholdMode.TERNARY -> when (state) {
-            ThresholdState.HIGH -> widget.onColorArgb ?: HudBooleanIcons.COLOR_ON_GREEN
-            ThresholdState.LOW -> widget.lowColorArgb ?: HudBooleanIcons.COLOR_ON_RED
-            ThresholdState.OFF -> HudBooleanIcons.DEFAULT_OFF_ARGB
+            ThresholdState.HIGH -> widget.onColorArgb ?: packStyle?.onColorArgb ?: HudBooleanIcons.COLOR_ON_GREEN
+            ThresholdState.LOW -> widget.lowColorArgb ?: packStyle?.lowColorArgb ?: HudBooleanIcons.COLOR_ON_RED
+            ThresholdState.OFF -> packStyle?.offColorArgb ?: HudBooleanIcons.DEFAULT_OFF_ARGB
         }
-        ThresholdMode.BINARY -> widget.onColorArgb ?: widget.thresholdComparator.defaultOnColorArgb()
+        ThresholdMode.BINARY ->
+            widget.onColorArgb ?: packStyle?.onColorArgb ?: widget.thresholdComparator.defaultOnColorArgb()
     }
 }
 
@@ -184,7 +189,7 @@ internal class HudThresholdRenderer {
         style = Paint.Style.STROKE
     }
 
-    @Suppress("LongParameterList") // passes canvas, bounds, signal definition, raw reading, and widget config
+    @Suppress("LongParameterList") // passes canvas, bounds, signal definition, raw reading, widget, and optional pack
     fun draw(
         canvas: Canvas,
         w: Float,
@@ -192,14 +197,63 @@ internal class HudThresholdRenderer {
         signal: SignalDef,
         raw: Long?,
         widget: HudWidget,
+        packStyle: HudResolvedElementStyle? = null,
+        packRenderer: HudPackElementRenderer? = null,
     ) {
         if (w < MIN_DRAW_PX || h < MIN_DRAW_PX) return
         val state = HudThresholdEvaluator.evaluate(signal, raw, widget)
+        val customPackIcon = resolveCustomThresholdIcon(state, widget, packStyle)
+        if (customPackIcon != null && packRenderer != null) {
+            drawCustomPackThresholdIcon(canvas, w, h, signal, widget, state, customPackIcon, packStyle, packRenderer)
+            return
+        }
         val visual = widget.thresholdVisual.resolve(signal.id, signal.label)
         when (visual) {
-            ResolvedThresholdVisual.LIGHT -> drawPilotLamp(canvas, w, h, signal, widget, state)
-            ResolvedThresholdVisual.CHEVRONS -> drawChevrons(canvas, w, h, signal, widget, state)
+            ResolvedThresholdVisual.LIGHT -> drawPilotLamp(canvas, w, h, signal, widget, state, packStyle)
+            ResolvedThresholdVisual.CHEVRONS -> drawChevrons(canvas, w, h, signal, widget, state, packStyle)
         }
+    }
+
+    private fun resolveCustomThresholdIcon(
+        state: ThresholdState,
+        widget: HudWidget,
+        packStyle: HudResolvedElementStyle?,
+    ): HudResolvedPackIcon? {
+        if (packStyle == null) return null
+        return when (state) {
+            ThresholdState.HIGH -> packStyle.iconOn
+            ThresholdState.LOW -> packStyle.iconLow ?: packStyle.iconOn
+            ThresholdState.OFF -> packStyle.iconOff ?: if (widget.thresholdComparator.isDownward) {
+                packStyle.iconLow
+            } else {
+                packStyle.iconOn
+            }
+        }
+    }
+
+    @Suppress("LongParameterList") // draws pack-supplied custom SVG icon for ternary/binary threshold state
+    private fun drawCustomPackThresholdIcon(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        signal: SignalDef,
+        widget: HudWidget,
+        state: ThresholdState,
+        packIcon: HudResolvedPackIcon,
+        packStyle: HudResolvedElementStyle?,
+        packRenderer: HudPackElementRenderer,
+    ) {
+        val baseColor = if (state == ThresholdState.OFF) {
+            widget.offColorArgb ?: packStyle?.offColorArgb ?: HudBooleanIcons.defaultOffColorFor(signal.id)
+        } else {
+            HudThresholdEvaluator.activeColorArgb(widget, state, packStyle)
+        }
+        val opacity = if (state == ThresholdState.OFF) widget.iconOffOpacity else widget.iconOnOpacity
+        val colorArgb = HudCanvasRenderer.scaleColorAlpha(baseColor, 1f)
+        val padX = w * CHEVRON_PAD_FRACTION
+        val padY = h * CHEVRON_PAD_FRACTION
+        glyphBounds.set(-w * HALF + padX, -h * HALF + padY, w * HALF - padX, h * HALF - padY)
+        packRenderer.drawPackSvgIcon(canvas, glyphBounds, packIcon, colorArgb, opacity)
     }
 
     @Suppress("LongParameterList") // internal draw helper for centered circular dashboard indicator lamp
@@ -210,12 +264,14 @@ internal class HudThresholdRenderer {
         signal: SignalDef,
         widget: HudWidget,
         state: ThresholdState,
+        packStyle: HudResolvedElementStyle?,
     ) {
         val shortSide = min(w, h)
         val lensRadius = shortSide * LAMP_RADIUS_FRACTION
         val rimStroke = max(MIN_RIM_STROKE_PX, shortSide * LAMP_RIM_STROKE_FRACTION)
         if (state == ThresholdState.OFF) {
-            val baseOff = HudBooleanIcons.resolveOffColor(signal.id, widget.offColorArgb)
+            val baseOff = widget.offColorArgb ?: packStyle?.offColorArgb
+                ?: HudBooleanIcons.defaultOffColorFor(signal.id)
             val offArgb = HudCanvasRenderer.scaleColorAlpha(baseOff, widget.iconOffOpacity)
             val rimArgb = HudCanvasRenderer.scaleColorAlpha(HudCanvasRenderer.COLOR_CARD_BORDER, widget.iconOffOpacity)
             if ((offArgb ushr ALPHA_SHIFT) == 0 && (rimArgb ushr ALPHA_SHIFT) == 0) return
@@ -225,7 +281,7 @@ internal class HudThresholdRenderer {
             rimPaint.color = rimArgb
             canvas.drawCircle(0f, 0f, lensRadius + rimStroke * HALF, rimPaint)
         } else {
-            val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state)
+            val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state, packStyle)
             val onArgb = HudCanvasRenderer.scaleColorAlpha(baseOn, widget.iconOnOpacity)
             if ((onArgb ushr ALPHA_SHIFT) == 0) return
             val haloArgb = HudCanvasRenderer.scaleColorAlpha(baseOn, widget.iconOnOpacity * LAMP_HALO_ALPHA_RATIO)
@@ -250,22 +306,24 @@ internal class HudThresholdRenderer {
         signal: SignalDef,
         widget: HudWidget,
         state: ThresholdState,
+        packStyle: HudResolvedElementStyle?,
     ) {
         val colorArgb: Int
         val glyph: HudThresholdGlyph
         when (state) {
             ThresholdState.HIGH -> {
-                val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state)
+                val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state, packStyle)
                 colorArgb = HudCanvasRenderer.scaleColorAlpha(baseOn, widget.iconOnOpacity)
                 glyph = HudThresholdGlyph.CHEVRON_UP
             }
             ThresholdState.LOW -> {
-                val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state)
+                val baseOn = HudThresholdEvaluator.activeColorArgb(widget, state, packStyle)
                 colorArgb = HudCanvasRenderer.scaleColorAlpha(baseOn, widget.iconOnOpacity)
                 glyph = HudThresholdGlyph.CHEVRON_DOWN
             }
             ThresholdState.OFF -> {
-                val baseOff = HudBooleanIcons.resolveOffColor(signal.id, widget.offColorArgb)
+                val baseOff = widget.offColorArgb ?: packStyle?.offColorArgb
+                    ?: HudBooleanIcons.defaultOffColorFor(signal.id)
                 colorArgb = HudCanvasRenderer.scaleColorAlpha(baseOff, widget.iconOffOpacity)
                 glyph = when {
                     widget.thresholdMode == ThresholdMode.TERNARY -> HudThresholdGlyph.CHEVRON_PAIR_IDLE

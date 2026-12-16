@@ -57,6 +57,8 @@ data class HudWidget(
     val lowColorArgb: Int? = null,
     val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
     val barStyle: BarStyle = BarStyle.CONTINUOUS,
+    val barDirection: BarDirection = BarDirection.LEFT_TO_RIGHT,
+    val designPackId: String? = null,
     val miniMapStyle: MiniMapStyle = MiniMapStyle.VECTOR,
     val miniMapCamera: MiniMapCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
     val miniMapZoom: MiniMapZoom = MiniMapZoom.MEDIUM,
@@ -115,6 +117,7 @@ data class HudWidget(
 data class HudLayout(
     val revision: Int = 1,
     val presetId: String? = null,
+    val designPackId: String? = null,
     val hudDelayMs: Long = 0L,
     val showLostFrameWarning: Boolean = true,
     val widgets: List<HudWidget> = emptyList(),
@@ -198,6 +201,11 @@ data class HudLayout(
     fun withShowLostFrameWarning(enabled: Boolean): HudLayout =
         if (enabled == showLostFrameWarning) this else copy(revision = revision + 1, showLostFrameWarning = enabled)
 
+    fun withDesignPack(packId: String?): HudLayout {
+        val normalized = packId?.trim()?.takeIf { it.isNotEmpty() && !it.equals(DEFAULT_PACK_ID, ignoreCase = true) }
+        return if (normalized == designPackId) this else copy(revision = revision + 1, designPackId = normalized)
+    }
+
     /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs]. */
     fun applyPreset(preset: HudPreset, idFactory: () -> String = ::newWidgetId): HudLayout {
         val fresh = preset.widgets
@@ -219,6 +227,7 @@ data class HudLayout(
 
     companion object {
         const val SCHEMA = 1
+        const val DEFAULT_PACK_ID = "default"
         const val MAX_SYNC_DELAY_MS = 60_000L
         private const val HALF = 0.5f
         private const val DUPLICATE_OFFSET = 0.04f
@@ -448,6 +457,7 @@ internal object HudLayoutCodec {
         .put("schema", layout.schema)
         .put("revision", layout.revision)
         .putOpt("presetId", layout.presetId)
+        .putOpt("designPackId", layout.designPackId)
         .put("hudDelayMs", layout.hudDelayMs)
         .put("showLostFrameWarning", layout.showLostFrameWarning)
         .put("widgets", encodeWidgets(layout.widgets))
@@ -457,7 +467,8 @@ internal object HudLayoutCodec {
         val o = JSONObject(text)
         HudLayout(
             revision = o.getInt("revision"),
-            presetId = if (o.has("presetId") && !o.isNull("presetId")) o.getString("presetId") else null,
+            presetId = optNullableString(o, "presetId"),
+            designPackId = optNullableString(o, "designPackId"),
             hudDelayMs = o.optLong("hudDelayMs", 0L),
             showLostFrameWarning = o.optBoolean("showLostFrameWarning", true),
             widgets = decodeWidgets(o.getJSONArray("widgets")),
@@ -493,6 +504,8 @@ internal object HudLayoutCodec {
                     .putOpt("lowColorArgb", w.lowColorArgb)
                     .put("gaugeStyle", w.gaugeStyle.id)
                     .put("barStyle", w.barStyle.id)
+                    .put("barDirection", w.barDirection.id)
+                    .putOpt("designPackId", w.designPackId)
                     .put("miniMapStyle", w.miniMapStyle.id)
                     .put("miniMapCamera", w.miniMapCamera.id)
                     .put("miniMapZoom", w.miniMapZoom.id)
@@ -538,6 +551,8 @@ internal object HudLayoutCodec {
             lowColorArgb = optNullableInt(o, "lowColorArgb"),
             gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
+            barDirection = BarDirection.fromIdOrName(o.optString("barDirection", BarDirection.LEFT_TO_RIGHT.id)),
+            designPackId = optNullableString(o, "designPackId"),
             miniMapStyle = MiniMapStyle.fromIdOrName(o.optString("miniMapStyle", MiniMapStyle.VECTOR.id)),
             miniMapCamera = MiniMapCameraMode.fromIdOrName(
                 o.optString("miniMapCamera", MiniMapCameraMode.FOLLOW_HEADING_UP.id),
@@ -560,6 +575,9 @@ internal object HudLayoutCodec {
 
     private fun optNullableInt(o: JSONObject, key: String): Int? =
         if (o.has(key) && !o.isNull(key)) o.getInt(key) else null
+
+    private fun optNullableString(o: JSONObject, key: String): String? =
+        if (o.has(key) && !o.isNull(key)) o.getString(key).trim().takeIf { it.isNotEmpty() } else null
 
     private const val LEGACY_INDICATOR = "INDICATOR"
 }
