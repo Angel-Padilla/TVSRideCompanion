@@ -8,22 +8,29 @@ import dev.tvsopen.protocol.SignalDef
  * export. A lookup is sample-and-hold: the latest sample at or before the
  * requested time, so the video never shows an invented intermediate value.
  *
- * A held sample stops being shown when it is older than the signal's
- * [SignalDef.freshnessMillis], or when a link-down edge lies between it and
- * the requested time. Each signal resumes only with its own fresh sample after
- * a disconnect, so a stale speed or gear is never carried across a Bluetooth
- * outage. Frames lost to a full recording buffer ([GapRecord]) do not break
- * the hold: the last values stay on screen, still subject to freshness.
+ * Once a signal receives a sample on an active link, that reading is held
+ * across transient BLE packet loss, slow cluster family rotation, and full
+ * recording buffers ([GapRecord]) until the next packet updates it. Only an
+ * actual BLE disconnect ([LinkRecord] with `connected = false`) breaks the
+ * hold, so a stale speed or gear is never carried across a Bluetooth outage
+ * and each signal resumes with its first post-reconnect packet.
  *
  * Times are journal microseconds; [TripClock] maps video time onto them.
  */
 class TripTimeline private constructor(
     val header: JournalHeader,
-    val catalog: SignalCatalog,
+    val catalog: SignalCatalog?,
     private val series: Map<String, Series>,
     private val breaks: Breaks,
+    private val gaps: Breaks,
     private val counts: Counts,
 ) {
+    /** Synchronized phone GNSS fixes recorded in this trip's journal. */
+    val gpsRecords: List<GpsRecord> get() = counts.gpsRecords
+
+    /** Projected and heading-stabilized GPS polyline for 30/60 fps mini-map rendering. */
+    val gpsTrack: TripGpsTrack get() = counts.gpsTrack
+
     /** Last journal time, the [EndRecord] when present. */
     val endUs: Long get() = counts.endUs
 
@@ -34,7 +41,8 @@ class TripTimeline private constructor(
     val droppedFrames: Int get() = counts.dropped
 
     /** Samples recorded for [signalId]; zero for a field this clip never received. */
-    fun sampleCount(signalId: String): Int = series[signalId]?.size ?: 0
+    fun sampleCount(signalId: String): Int =
+        if (signalId == PhoneGpsSignals.GPS_MINIMAP_ID) gpsRecords.size else series[signalId]?.size ?: 0
 
     fun hasSamples(signalId: String): Boolean = sampleCount(signalId) > 0
 
@@ -42,29 +50,42 @@ class TripTimeline private constructor(
     fun rawAt(signal: SignalDef, tUs: Long): Long? {
         val s = series[signal.id] ?: return null
         val i = s.lastAtOrBefore(tUs)
-        return if (i >= 0 && usable(signal, s, i, tUs)) s.raws[i] else null
+        return if (i >= 0 && usable(signal.id, s, i, tUs)) s.raws[i] else null
     }
 
     /** [rawAt] in displayed units. */
     fun valueAt(signal: SignalDef, tUs: Long): Double? = rawAt(signal, tUs)?.let(signal::value)
 
     /**
+     * True when [rawAt] is holding ("duplicating") an older packet's value at [tUs]
+     * because expected packets were lost/delayed past [SignalDef.freshnessMillis]
+     * or a [GapRecord] occurred after that sample without a newer packet arriving.
+     */
+    fun isHeldAcrossLossAt(signal: SignalDef, tUs: Long): Boolean {
+        val s = series[signal.id] ?: return false
+        val i = s.lastAtOrBefore(tUs)
+        val overdue = i >= 0 && tUs - s.times[i] > signal.freshnessMillis * MICROS_PER_MILLI
+        val hasGap = !PhoneGpsSignals.isGpsSignal(signal.id) && i >= 0 && gaps.between(s.seqs[i], tUs)
+        return i >= 0 && usable(signal.id, s, i, tUs) && (overdue || hasGap)
+    }
+
+    /**
      * Normalized `0..1` opacity for [dev.tvsopen.protocol.Presentation.EPHEMERAL] boolean icons at [tUs].
      *
-     * Ramps smoothly over [EPHEMERAL_FADE_US] when a flag turns ON or OFF (including freshness expiry or
-     * BLE disconnect breaks), so both live Review playback and exported MP4 frames animate identically.
+     * Ramps smoothly over [EPHEMERAL_FADE_US] when a flag turns ON or OFF (or when a BLE disconnect
+     * breaks the active hold), so both live Review playback and exported MP4 frames animate identically.
      */
-    fun ephemeralAlphaAt(signal: SignalDef, tUs: Long): Float {
+    fun ephemeralAlphaAt(signal: SignalDef, tUs: Long, invert: Boolean = false): Float {
         val s = series[signal.id] ?: return 0f
         val windowStart = tUs - EPHEMERAL_FADE_US
-        val events = collectEphemeralEvents(signal, s, windowStart, tUs)
+        val events = collectEphemeralEvents(s, windowStart, tUs)
         var prevT = windowStart
-        var active = isFlagActiveAt(signal, s, windowStart)
+        var active = isFlagActiveAt(s, windowStart, invert)
         var level = if (active) 1f else 0f
         for (eventT in events) {
             val delta = (eventT - prevT).toFloat() / EPHEMERAL_FADE_US.toFloat()
             level = if (active) (level + delta).coerceAtMost(1f) else (level - delta).coerceAtLeast(0f)
-            active = isFlagActiveAt(signal, s, eventT)
+            active = isFlagActiveAt(s, eventT, invert)
             prevT = eventT
         }
         level = seedExactEdge(active, level)
@@ -77,44 +98,36 @@ class TripTimeline private constructor(
         else -> level
     }
 
-    private fun isFlagActiveAt(signal: SignalDef, s: Series, tUs: Long): Boolean {
+    private fun isFlagActiveAt(s: Series, tUs: Long, invert: Boolean): Boolean {
         val idx = s.lastAtOrBefore(tUs)
-        return idx >= 0 && usable(signal, s, idx, tUs) && s.raws[idx] != 0L
+        val rawOn = s.raws.getOrElse(idx) { 0L } != 0L
+        return idx >= 0 && !breaks.between(s.seqs[idx], tUs) && if (invert) !rawOn else rawOn
     }
 
     private fun collectEphemeralEvents(
-        signal: SignalDef,
         s: Series,
         windowStart: Long,
         tUs: Long,
     ): List<Long> {
-        val freshnessUs = signal.freshnessMillis * MICROS_PER_MILLI
         val points = ArrayList<Long>(INITIAL_EVENT_CAP)
         val startIdx = s.lastAtOrBefore(windowStart).coerceAtLeast(0)
         val endIdx = s.lastAtOrBefore(tUs)
         for (idx in startIdx..endIdx) {
             val sampleT = s.times[idx]
             if (sampleT in (windowStart + 1)..tUs) points += sampleT
-            val expiryT = sampleT + freshnessUs + 1L
-            if (expiryT in (windowStart + 1)..tUs) points += expiryT
         }
         breaks.collectTimesIn(windowStart + 1L, tUs, points)
         points += tUs
         points.sort()
-        return deduplicateSorted(points)
+        return points.distinct()
     }
 
-    private fun deduplicateSorted(sorted: List<Long>): List<Long> {
-        val out = ArrayList<Long>(sorted.size)
-        for (v in sorted) {
-            if (out.isEmpty() || out.last() != v) out += v
-        }
-        return out
-    }
-
-    private fun usable(signal: SignalDef, s: Series, i: Int, tUs: Long): Boolean =
-        tUs - s.times[i] <= signal.freshnessMillis * MICROS_PER_MILLI &&
+    private fun usable(signalId: String, s: Series, i: Int, tUs: Long): Boolean =
+        if (PhoneGpsSignals.isGpsSignal(signalId)) {
+            tUs - s.times[i] <= PhoneGpsSignals.GPS_MAX_HOLD_US
+        } else {
             !breaks.between(s.seqs[i], tUs)
+        }
 
     /** Samples in time order; ties keep journal order. [seqs] are journal record indices. */
     private class Series(val times: LongArray, val raws: LongArray, val seqs: IntArray) {
@@ -154,7 +167,13 @@ class TripTimeline private constructor(
 
     private class Sample(val tUs: Long, val raw: Long, val seq: Int)
 
-    private class Counts(val endUs: Long, val rejected: Int, val dropped: Int)
+    private class Counts(
+        val endUs: Long,
+        val rejected: Int,
+        val dropped: Int,
+        val gpsRecords: List<GpsRecord>,
+        val gpsTrack: TripGpsTrack,
+    )
 
     companion object {
         /** Fast 200 ms fade duration for [dev.tvsopen.protocol.Presentation.EPHEMERAL] icons. */
@@ -165,27 +184,30 @@ class TripTimeline private constructor(
         private const val INITIAL_EVENT_CAP = 8
         private const val MICROS_PER_MILLI = 1_000L
 
-        fun build(journal: Journal, catalog: SignalCatalog): TripTimeline {
+        fun build(journal: Journal, catalog: SignalCatalog?): TripTimeline {
             val samples = HashMap<String, MutableList<Sample>>()
+            val gpsFixes = ArrayList<GpsRecord>()
             val breakSeqs = ArrayList<Int>()
             val breakTimes = ArrayList<Long>()
+            val gapSeqs = ArrayList<Int>()
+            val gapTimes = ArrayList<Long>()
             var rejected = 0
             var dropped = 0
-            fun addBreak(seq: Int, tUs: Long) {
-                breakSeqs += seq
-                breakTimes += tUs
-            }
             for ((seq, record) in journal.records.withIndex()) {
                 when (record) {
-                    is FrameRecord -> {
-                        val frame = record.peek()
-                        if (!catalog.accepts(frame)) rejected++
-                        for ((def, raw) in catalog.decode(frame)) {
-                            samples.getOrPut(def.id) { ArrayList() } += Sample(record.tUs, raw, seq)
+                    is FrameRecord -> rejected += appendBleSamples(catalog, record, seq, samples)
+                    is GpsRecord -> appendGpsSample(record, seq, gpsFixes, samples)
+                    is LinkRecord -> if (!record.connected) {
+                        breakSeqs += seq
+                        breakTimes += record.tUs
+                    }
+                    is GapRecord -> {
+                        dropped += record.dropped
+                        if (record.dropped > 0) {
+                            gapSeqs += seq
+                            gapTimes += record.tUs
                         }
                     }
-                    is LinkRecord -> if (!record.connected) addBreak(seq, record.tUs)
-                    is GapRecord -> dropped += record.dropped
                     is EndRecord -> Unit
                 }
             }
@@ -202,12 +224,42 @@ class TripTimeline private constructor(
                 catalog = catalog,
                 series = series,
                 breaks = Breaks(breakSeqs.toIntArray(), breakTimes.toLongArray()),
+                gaps = Breaks(gapSeqs.toIntArray(), gapTimes.toLongArray()),
                 counts = Counts(
                     endUs = journal.records.maxOfOrNull { it.tUs } ?: 0L,
                     rejected = rejected,
                     dropped = dropped,
+                    gpsRecords = gpsFixes,
+                    gpsTrack = TripGpsTrack.build(gpsFixes),
                 ),
             )
+        }
+
+        private fun appendBleSamples(
+            catalog: SignalCatalog?,
+            record: FrameRecord,
+            seq: Int,
+            samples: MutableMap<String, MutableList<Sample>>,
+        ): Int {
+            if (catalog == null) return 0
+            val frame = record.peek()
+            val rejected = if (!catalog.accepts(frame)) 1 else 0
+            for ((def, raw) in catalog.decode(frame)) {
+                samples.getOrPut(def.id) { ArrayList() } += Sample(record.tUs, raw, seq)
+            }
+            return rejected
+        }
+
+        private fun appendGpsSample(
+            record: GpsRecord,
+            seq: Int,
+            gpsFixes: MutableList<GpsRecord>,
+            samples: MutableMap<String, MutableList<Sample>>,
+        ) {
+            gpsFixes += record
+            val mps = record.speedMps ?: return
+            val rawDeciKmh = GpsSpeedResolver.mpsToDeciKmh(mps)
+            samples.getOrPut(PhoneGpsSignals.GPS_SPEED_ID) { ArrayList() } += Sample(record.tUs, rawDeciKmh, seq)
         }
     }
 }

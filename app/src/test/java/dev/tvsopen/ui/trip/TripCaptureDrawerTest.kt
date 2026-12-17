@@ -68,6 +68,7 @@ class TripCaptureDrawerTest {
         composeRule.onNodeWithText("Capture settings").assertIsDisplayed()
         composeRule.onNodeWithText("Quality").assertIsDisplayed()
         composeRule.onNodeWithText("Microphone").assertIsDisplayed()
+        composeRule.onNodeWithText("Phone GPS speed").assertIsDisplayed()
 
         // Tapping a control inside the drawer updates settings without propagating to the scrim.
         composeRule.onNodeWithText("720p").performClick()
@@ -114,6 +115,7 @@ private fun CaptureOverlayHarness() {
     var settingsOpen by remember { mutableStateOf(false) }
     var videoSettings by remember { mutableStateOf(TripVideoSettings()) }
     var micOn by remember { mutableStateOf(false) }
+    var gpsOn by remember { mutableStateOf(true) }
     val captureState = remember { TripCaptureController.State() }
     val diag = remember { LinkDiagnosticsSnapshot() }
     val telemetry = remember { Telemetry() }
@@ -145,6 +147,12 @@ private fun CaptureOverlayHarness() {
                 on = micOn,
                 enabled = true,
                 onChange = { micOn = it },
+            )
+            GpsTelemetryRow(
+                on = gpsOn,
+                enabled = true,
+                state = captureState,
+                onChange = { gpsOn = it },
             )
             TelemetryHealthCard(
                 vehicleModel = VehicleModel.RONIN_U368,

@@ -346,6 +346,10 @@ object HudBooleanIcons {
 
     private val signalOffColorOverrides: Map<String, Int> = emptyMap()
 
+    private val defaultInvertedSignals: Set<String> = setOf(
+        "u368.11.kill_switch",
+    )
+
     private val keywordRules: List<Pair<List<String>, HudBooleanIcon>> = listOf(
         listOf("left_turn", "turn_left", "left turn", "left indicator") to HudBooleanIcon.TURN_LEFT,
         listOf("right_turn", "turn_right", "right turn", "right indicator") to HudBooleanIcon.TURN_RIGHT,
@@ -405,6 +409,9 @@ object HudBooleanIcons {
     /** Effective OFF color: [customOffArgb] when chosen by the user, otherwise [defaultOffColorFor]. */
     fun resolveOffColor(signalId: String = "", customOffArgb: Int? = null): Int =
         customOffArgb ?: defaultOffColorFor(signalId)
+
+    /** True when [signalId] uses an active-low wire bit that should default to inverted ON/OFF in the HUD. */
+    fun defaultInvertFor(signalId: String): Boolean = signalId in defaultInvertedSignals
 
     /**
      * Uniformly scales and centers [icon]'s `24x24` vector template into [bounds],

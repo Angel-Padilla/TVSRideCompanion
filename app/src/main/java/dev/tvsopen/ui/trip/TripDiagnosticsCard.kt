@@ -84,6 +84,13 @@ internal fun LiveRecordingOverlay(
                     )
                 }
             }
+            if (state.clipGpsFixes > 0) {
+                Text(
+                    text = TripFormat.gpsCaptureSubtitle(true, state.clipGpsFixes, state.liveGpsSpeedKmh),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

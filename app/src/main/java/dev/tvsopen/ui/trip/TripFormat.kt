@@ -6,6 +6,7 @@ import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.TelemetryHealth
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.FrameRecord
+import dev.tvsopen.trip.GpsRecord
 import dev.tvsopen.trip.Journal
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripCaptureController
@@ -221,15 +222,27 @@ internal object TripFormat {
         return if ((frames ?: 0) == 0) "No telemetry: $note" else "Telemetry warning: $note"
     }
 
+    /** Subtitle under the Phone GPS speed toggle in the Capture settings drawer. */
+    fun gpsCaptureSubtitle(enabled: Boolean, clipGpsFixes: Int, liveGpsSpeedKmh: Double?): String = when {
+        !enabled -> "Off · real ground speed will not be recorded"
+        clipGpsFixes > 0 && liveGpsSpeedKmh != null ->
+            String.format(Locale.ROOT, "Recording · %d fixes · %.1f km/h", clipGpsFixes, liveGpsSpeedKmh)
+        clipGpsFixes > 0 -> "Recording · $clipGpsFixes fixes"
+        else -> "Records real ground speed for HUD overlay"
+    }
+
     /** Review header banner explaining why a clip has no or partial HUD stats (works on older clips too). */
     fun reviewTelemetryIssue(manifest: TripManifest?, journal: Journal?): String? {
         val counts = journal?.let(::countJournalFamilies)
         val totalFrames = counts?.values?.sum() ?: manifest?.telemetryFrames
+        val gpsFixes = journal?.records?.count { it is GpsRecord } ?: 0
         val persisted = manifest?.telemetryDiagnostic
         val missing = counts?.takeIf { it.isNotEmpty() }?.let { map ->
             LinkDiagnosticsSnapshot.CORE_RIDE_FAMILIES.filter { (map[it] ?: 0) == 0 }
         }.orEmpty()
         return when {
+            totalFrames == 0 && gpsFixes > 0 ->
+                "No vehicle BLE frames ($gpsFixes Phone GPS fixes available)"
             totalFrames == 0 -> {
                 val reason = persisted?.let { " ($it)" }.orEmpty()
                 "No telemetry frames recorded in this clip$reason"

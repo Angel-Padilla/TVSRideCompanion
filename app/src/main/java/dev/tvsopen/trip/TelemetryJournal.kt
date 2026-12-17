@@ -68,6 +68,21 @@ data class LinkRecord(override val tUs: Long, val connected: Boolean) : JournalR
 /** [dropped] frames were lost to a full recording buffer just before [tUs]. */
 data class GapRecord(override val tUs: Long, val dropped: Int) : JournalRecord
 
+/**
+ * One phone GNSS fix stamped on the same monotonic clock (`elapsedRealtimeNanos`)
+ * as video and BLE frames. [speedMps] is ground speed in m/s (`null` when the fix
+ * lacks a usable speed measurement).
+ */
+data class GpsRecord(
+    override val tUs: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val speedMps: Float? = null,
+    val bearingDeg: Float? = null,
+    val altitudeM: Double? = null,
+    val accuracyM: Float? = null,
+) : JournalRecord
+
 /** Written on a clean stop. A journal without one was interrupted. */
 data class EndRecord(override val tUs: Long) : JournalRecord
 
@@ -102,9 +117,20 @@ internal object JournalCodec {
             is FrameRecord -> o.put(TYPE, "frame").put("id", record.frameId).put("hex", hex(record.peek()))
             is LinkRecord -> o.put(TYPE, "link").put("connected", record.connected)
             is GapRecord -> o.put(TYPE, "gap").put("dropped", record.dropped)
+            is GpsRecord -> encodeGpsRecord(o, record)
             is EndRecord -> o.put(TYPE, "end")
         }
         return o.toString()
+    }
+
+    private fun encodeGpsRecord(o: JSONObject, record: GpsRecord) {
+        o.put(TYPE, "gps")
+            .put("lat", record.latitude)
+            .put("lon", record.longitude)
+        record.speedMps?.let { o.put("spd", it.toDouble()) }
+        record.bearingDeg?.let { o.put("brg", it.toDouble()) }
+        record.altitudeM?.let { o.put("alt", it) }
+        record.accuracyM?.let { o.put("acc", it.toDouble()) }
     }
 
     fun decodeHeader(line: String): JournalHeader? = parse(line)
@@ -131,10 +157,35 @@ internal object JournalCodec {
                 ?.let { FrameRecord(t, it) }
             o.optString(TYPE) == "link" && o.has("connected") -> LinkRecord(t, o.getBoolean("connected"))
             o.optString(TYPE) == "gap" -> GapRecord(t, o.optInt("dropped"))
+            o.optString(TYPE) == "gps" && o.has("lat") && o.has("lon") -> decodeGpsRecord(t, o)
             o.optString(TYPE) == "end" -> EndRecord(t)
             else -> null
         }
     }
+
+    private fun decodeGpsRecord(t: Long, o: JSONObject): GpsRecord? = runCatching {
+        val lat = o.getDouble("lat")
+        val lon = o.getDouble("lon")
+        if (!GpsSpeedResolver.hasValidCoordinates(lat, lon)) {
+            null
+        } else {
+            GpsRecord(
+                tUs = t,
+                latitude = lat,
+                longitude = lon,
+                speedMps = optFiniteFloat(o, "spd"),
+                bearingDeg = optFiniteFloat(o, "brg"),
+                altitudeM = optFiniteDouble(o, "alt"),
+                accuracyM = optFiniteFloat(o, "acc"),
+            )
+        }
+    }.getOrNull()
+
+    private fun optFiniteFloat(o: JSONObject, key: String): Float? =
+        if (o.has(key) && !o.isNull(key)) o.getDouble(key).toFloat().takeIf(Float::isFinite) else null
+
+    private fun optFiniteDouble(o: JSONObject, key: String): Double? =
+        if (o.has(key) && !o.isNull(key)) o.getDouble(key).takeIf(Double::isFinite) else null
 
     private fun parse(line: String): JSONObject? = runCatching { JSONObject(line) }.getOrNull()
 }

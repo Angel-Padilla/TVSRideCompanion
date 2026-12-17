@@ -237,6 +237,13 @@ private fun CapturePane(
 
     var micOn by rememberSaveable { mutableStateOf(false) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micOn = it }
+    var gpsOn by rememberSaveable {
+        mutableStateOf(
+            ctx.granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                ctx.granted(Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+    }
+    val gpsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { gpsOn = it }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     val connection by Session.connection.collectAsStateWithLifecycle()
@@ -282,6 +289,7 @@ private fun CapturePane(
                         audio = micOn,
                         vehicleConnected = connected,
                         rotation = previewView.display?.rotation ?: Surface.ROTATION_0,
+                        gps = gpsOn,
                     )
                 }
             },
@@ -303,6 +311,15 @@ private fun CapturePane(
                     micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     micOn = want
+                }
+            }
+            GpsTelemetryRow(on = gpsOn, enabled = !busy, state = state) { want ->
+                val hasLoc = ctx.granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                    ctx.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (want && !hasLoc) {
+                    gpsLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                } else {
+                    gpsOn = want
                 }
             }
             if (busy) {
@@ -558,6 +575,26 @@ internal fun VideoSettingsSection(
 internal fun MicrophoneRow(on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Microphone", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        AppSwitch(checked = on, onCheckedChange = onChange.takeIf { enabled })
+    }
+}
+
+@Composable
+internal fun GpsTelemetryRow(
+    on: Boolean,
+    enabled: Boolean,
+    state: TripCaptureController.State,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Phone GPS speed", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = TripFormat.gpsCaptureSubtitle(on, state.clipGpsFixes, state.liveGpsSpeedKmh),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         AppSwitch(checked = on, onCheckedChange = onChange.takeIf { enabled })
     }
 }

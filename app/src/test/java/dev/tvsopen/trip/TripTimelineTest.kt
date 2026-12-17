@@ -79,11 +79,10 @@ class TripTimelineTest {
     }
 
     @Test
-    fun `a held sample expires after the signal's freshness limit`() {
+    fun `a held sample persists across packet loss while connected`() {
         val last = U368Fixture.opening.last { it.plain[1] == 0x10.toByte() }.tUs
-        val limitUs = speed.freshnessMillis * 1_000
-        assertEquals(0.0, parked.valueAt(speed, last + limitUs)!!, 0.0)
-        assertNull(parked.valueAt(speed, last + limitUs + 1))
+        val longGapUs = speed.freshnessMillis * 1_000 * 5
+        assertEquals(0.0, parked.valueAt(speed, last + longGapUs)!!, 0.0)
     }
 
     @Test
@@ -129,8 +128,13 @@ class TripTimelineTest {
         assertEquals(12.5, t.valueAt(battery, 1_300_000)!!, 1e-9)
         assertEquals(30.0, t.valueAt(speed, 1_300_000)!!, 0.0)
         assertEquals(2, t.droppedFrames)
-        // Freshness still applies across a gap.
-        assertNull(t.valueAt(speed, 1_100_000 + speed.freshnessMillis * 1_000 + 1))
+        // Packet loss or delayed packets without a link-down break keep the last packet's values,
+        // while flagging that the held reading is spanning lost frames until a new packet arrives.
+        assertFalse(t.isHeldAcrossLossAt(speed, 1_150_000))
+        assertTrue("gap record marks held speed as lost-frame hold", t.isHeldAcrossLossAt(speed, 1_300_000))
+        val overdueT = 1_100_000 + speed.freshnessMillis * 1_000 + 5_000_000
+        assertEquals(30.0, t.valueAt(speed, overdueT)!!, 0.0)
+        assertTrue(t.isHeldAcrossLossAt(speed, overdueT))
     }
 
     @Test
@@ -144,6 +148,7 @@ class TripTimelineTest {
         )
         assertEquals(30.0, t.valueAt(speed, 1_399_999)!!, 0.0)
         assertEquals(31.0, t.valueAt(speed, 1_400_000)!!, 0.0)
+        assertFalse("fresh packet after gap clears lost-frame flag", t.isHeldAcrossLossAt(speed, 1_400_000))
     }
 
     @Test
@@ -239,5 +244,36 @@ class TripTimelineTest {
         assertTrue("edgeOff=$edgeOff", edgeOff < 1f && edgeOff > 0.8f)
         assertEquals(0.5f, midOut, 0.05f)
         assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 2_200_000L), 1e-6f)
+
+        // Inverted boolean flag: stays unlit (0f) before first sample, lights up while raw==0, fades out when raw==1
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 300_000L, invert = true), 1e-6f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 800_000L, invert = true), 1e-6f)
+        assertEquals(0.5f, t.ephemeralAlphaAt(leftTurn, 1_100_000L, invert = true), 0.05f)
+        assertEquals(0f, t.ephemeralAlphaAt(leftTurn, 1_500_000L, invert = true), 1e-6f)
+        assertEquals(1f, t.ephemeralAlphaAt(leftTurn, 2_250_000L, invert = true), 1e-6f)
+    }
+
+    @Test
+    fun `gps speed timeline survives ble disconnect flags brief satellite shadow and expires long tunnel outage`() {
+        val gpsSpeed = PhoneGpsSignals.gpsSpeed
+        val t = timeline(
+            listOf(
+                LinkRecord(0, true),
+                FrameRecord(1_000_000, speedFrame(54)),
+                GpsRecord(1_000_000, latitude = 19.4326, longitude = -99.1332, speedMps = 13.89f), // 50.0 km/h
+                LinkRecord(2_000_000, false), // BLE link drops, phone GPS stays alive!
+            ),
+        )
+        // At 2.5s: BLE speed is broken by LinkRecord(false), while GPS speed (50.0 km/h) stays fresh!
+        assertNull(t.valueAt(speed, 2_500_000L))
+        assertEquals(50.0, t.valueAt(gpsSpeed, 2_500_000L)!!, 0.1)
+        assertFalse(t.isHeldAcrossLossAt(gpsSpeed, 2_500_000L))
+
+        // At 6.0s (5.0s after GPS fix, > 3.5s freshness): held across brief overpass shadow with warning flag.
+        assertEquals(50.0, t.valueAt(gpsSpeed, 6_000_000L)!!, 0.1)
+        assertTrue(t.isHeldAcrossLossAt(gpsSpeed, 6_000_000L))
+
+        // At 12.5s (> 10s without any GPS fix, e.g. long tunnel): expires to null (—) rather than sticking forever.
+        assertNull(t.valueAt(gpsSpeed, 12_500_000L))
     }
 }

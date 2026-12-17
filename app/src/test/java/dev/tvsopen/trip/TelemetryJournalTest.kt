@@ -36,6 +36,15 @@ class TelemetryJournalTest {
         val records = listOf(
             LinkRecord(0, connected = true),
             FrameRecord(508_999, engine),
+            GpsRecord(
+                tUs = 550_000,
+                latitude = 19.432608,
+                longitude = -99.133209,
+                speedMps = 18.5f,
+                bearingDeg = 271.5f,
+                altitudeM = 2240.25,
+                accuracyM = 3.5f,
+            ),
             GapRecord(612_000, dropped = 3),
             LinkRecord(700_000, connected = false),
         )

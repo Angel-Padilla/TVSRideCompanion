@@ -39,6 +39,7 @@ class TripReviewController(
     val tripId: String,
     private val store: TripStore = TripStore(File(context.applicationContext.filesDir, "trips")),
     private val presetStore: HudPresetStore = HudPresetStore(File(context.applicationContext.filesDir, "trips")),
+    private val designPackStore: HudDesignPackStore = HudDesignPackStore.shared(context),
 ) : Closeable {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -58,6 +59,10 @@ class TripReviewController(
         val timeline: TripTimeline? = null,
         val layout: HudLayout = HudLayout(),
         val presets: List<HudPreset> = emptyList(),
+        val designPacks: List<HudDesignPackSummary> = emptyList(),
+        val packGeneration: Int = 0,
+        val packMessage: String? = null,
+        val packError: Boolean = false,
         val selectedWidgetId: String? = null,
         val isPlaying: Boolean = false,
         val positionUs: Long = 0L,
@@ -65,6 +70,8 @@ class TripReviewController(
         val orientedWidth: Int = DEFAULT_VIDEO_W,
         val orientedHeight: Int = DEFAULT_VIDEO_H,
         val export: ExportJobSnapshot? = null,
+        val dataframeMessage: String? = null,
+        val dataframeError: Boolean = false,
     ) {
         val playable: Boolean get() = !loading && manifest?.video != null && error == null
         val isPortrait: Boolean get() = orientedHeight > orientedWidth
@@ -154,10 +161,16 @@ class TripReviewController(
         selectWidget(copyId)
     }
 
+    fun removeWidget(id: String) {
+        mutateLayout { it.removeWidget(id) }
+        _state.update { s ->
+            if (s.selectedWidgetId == id) s.copy(selectedWidgetId = null) else s
+        }
+    }
+
     fun removeSelected() {
         val id = _state.value.selectedWidgetId ?: return
-        mutateLayout { it.removeWidget(id) }
-        _state.update { it.copy(selectedWidgetId = null) }
+        removeWidget(id)
     }
 
     fun setSyncDelayMs(delayMs: Long) {
@@ -169,6 +182,10 @@ class TripReviewController(
     }
 
     fun resetSyncDelay() = setSyncDelayMs(0L)
+
+    fun setShowLostFrameWarning(enabled: Boolean) {
+        mutateLayout { it.withShowLostFrameWarning(enabled) }
+    }
 
     fun applyPreset(preset: HudPreset) {
         mutateLayout { it.applyPreset(preset) }
@@ -182,7 +199,7 @@ class TripReviewController(
         val widgets = current.layout.widgets
         scope.launch(Dispatchers.IO) {
             runCatching { presetStore.save(name, widgets) }
-            val refreshed = presetStore.listAll(catalog, isPortrait)
+            val refreshed = availablePresets(catalog, isPortrait)
             _state.update { it.copy(presets = refreshed) }
         }
     }
@@ -193,8 +210,112 @@ class TripReviewController(
         val isPortrait = current.isPortrait
         scope.launch(Dispatchers.IO) {
             runCatching { presetStore.delete(presetId) }
-            val refreshed = presetStore.listAll(catalog, isPortrait)
+            val refreshed = availablePresets(catalog, isPortrait)
             _state.update { it.copy(presets = refreshed) }
+        }
+    }
+
+    fun setLayoutDesignPack(packId: String?) {
+        mutateLayout { it.withDesignPack(packId) }
+    }
+
+    fun importDesignPack(uri: Uri) {
+        _state.update { it.copy(packMessage = "Importing design pack…", packError = false) }
+        scope.launch {
+            val result = designPackStore.importFromUri(app, uri)
+            val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            val presets = refreshedPresets()
+            result.fold(
+                onSuccess = { summary ->
+                    val packLayouts = presets.filter { it.designPackId == summary.id }
+                    val widgetsBefore = _state.value.layout.widgets
+                    mutateLayout {
+                        it.withImportedPack(summary.id, packLayouts, _state.value.catalog, _state.value.isPortrait)
+                    }
+                    val placed = _state.value.layout.widgets != widgetsBefore
+                    _state.update {
+                        it.copy(
+                            designPacks = refreshed,
+                            presets = presets,
+                            packGeneration = designPackStore.generation,
+                            packMessage = importMessage(summary.name, packLayouts.isNotEmpty(), placed),
+                            packError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            designPacks = refreshed,
+                            packMessage = "Pack import failed: ${err.message}",
+                            packError = true,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    private suspend fun refreshedPresets(): List<HudPreset> {
+        val current = _state.value
+        return withContext(Dispatchers.IO) { availablePresets(current.catalog, current.isPortrait) }
+    }
+
+    private fun importMessage(packName: String, hasLayouts: Boolean, placed: Boolean): String = when {
+        placed -> "Imported \"$packName\" and placed its layout"
+        hasLayouts -> "Imported \"$packName\". Your elements were kept; tap a layout below to replace them."
+        else -> "Imported \"$packName\""
+    }
+
+    fun deleteDesignPack(packId: String) {
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) { designPackStore.deletePack(packId) }
+            val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            val presets = refreshedPresets()
+            if (deleted) {
+                if (_state.value.layout.designPackId == packId) {
+                    mutateLayout { it.withDesignPack(null) }
+                }
+                for (w in _state.value.layout.widgets) {
+                    if (w.designPackId == packId) {
+                        mutateLayout { it.updateWidget(w.id) { cw -> cw.copy(designPackId = null) } }
+                    }
+                }
+            }
+            _state.update {
+                it.copy(
+                    designPacks = refreshed,
+                    presets = presets,
+                    packGeneration = designPackStore.generation,
+                    packMessage = if (deleted) "Removed pack \"$packId\"" else null,
+                    packError = false,
+                )
+            }
+        }
+    }
+
+    fun exportSampleDesignPack(uri: Uri) {
+        _state.update { it.copy(packMessage = "Exporting sample .hudpack…", packError = false) }
+        scope.launch {
+            val result = HudDesignPackTemplate.exportSampleToUri(app, uri)
+            result.fold(
+                onSuccess = {
+                    _state.update {
+                        it.copy(
+                            packMessage = "Exported sample .hudpack template",
+                            packError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            packMessage = "Sample export failed: ${err.message}",
+                            packError = true,
+                        )
+                    }
+                },
+            )
         }
     }
 
@@ -223,6 +344,51 @@ class TripReviewController(
 
     fun cancelExport() {
         exportJob?.cancel()
+    }
+
+    /** Stream the recording's telemetry journal to [uri] as CSV or JSON. */
+    fun exportDataframes(format: DataframeFormat, uri: Uri) {
+        val s = _state.value
+        val journal = s.journal
+        if (journal == null) {
+            _state.update {
+                it.copy(dataframeMessage = "No telemetry journal available for this clip", dataframeError = true)
+            }
+            return
+        }
+        val manifest = s.manifest
+        val catalog = s.catalog
+        val delayMs = s.layout.hudDelayMs
+        _state.update { it.copy(dataframeMessage = "Exporting ${format.label} dataframes…", dataframeError = false) }
+        scope.launch {
+            val result = TripDataframeExporter.exportToUri(
+                context = app,
+                uri = uri,
+                format = format,
+                manifest = manifest,
+                journal = journal,
+                catalog = catalog,
+                hudDelayMs = delayMs,
+            )
+            result.fold(
+                onSuccess = { count ->
+                    _state.update {
+                        it.copy(
+                            dataframeMessage = "Exported $count telemetry frames as ${format.label}",
+                            dataframeError = false,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            dataframeMessage = "${format.label} export failed: ${err.message}",
+                            dataframeError = true,
+                        )
+                    }
+                },
+            )
+        }
     }
 
     override fun close() {
@@ -273,12 +439,13 @@ class TripReviewController(
         val catalog = manifest.catalogId?.let(SignalCatalogs::forId)
             ?: VehicleModel.entries.firstOrNull { it.id == manifest.vehicle }?.let(SignalCatalogs::forModel)
         val journal = files.telemetry.takeIf(File::isFile)?.bufferedReader()?.use(TelemetryJournalReader::read)
-        val timeline = if (journal != null && catalog != null) TripTimeline.build(journal, catalog) else null
+        val timeline = journal?.let { TripTimeline.build(it, catalog) }
         val isPortrait = manifest.video?.isPortrait == true
         val layout = store.loadHud(files) ?: defaultLayout(catalog, isPortrait).also {
             runCatching { store.saveHud(files, it) }
         }
-        val presets = presetStore.listAll(catalog, isPortrait)
+        val presets = availablePresets(catalog, isPortrait)
+        val packs = designPackStore.listSummaries()
         val lastExport = ExportJobStore.recoverIfInterrupted(files)
         return State(
             loading = false,
@@ -289,9 +456,15 @@ class TripReviewController(
             timeline = timeline,
             layout = layout,
             presets = presets,
+            designPacks = packs,
+            packGeneration = designPackStore.generation,
             export = lastExport,
         )
     }
+
+    /** Built-in and saved presets, then the layouts bundled in installed Design Packs. */
+    private fun availablePresets(catalog: SignalCatalog?, isPortrait: Boolean): List<HudPreset> =
+        presetStore.listAll(catalog, isPortrait) + designPackStore.layoutPresets(isPortrait)
 
     private fun defaultLayout(catalog: SignalCatalog?, isPortrait: Boolean): HudLayout =
         if (catalog != null) {

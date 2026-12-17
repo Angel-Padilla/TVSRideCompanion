@@ -32,6 +32,7 @@ class TripRecordingService : Service() {
             ACTION_START -> handleStart(
                 statusText = intent.getStringExtra(EXTRA_STATUS_TEXT) ?: DEFAULT_STATUS,
                 withAudio = intent.getBooleanExtra(EXTRA_WITH_AUDIO, false),
+                withGps = intent.getBooleanExtra(EXTRA_WITH_GPS, false),
             )
             ACTION_STOP_RECORDING -> {
                 Log.i(TAG, "stop requested from notification")
@@ -56,12 +57,12 @@ class TripRecordingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun handleStart(statusText: String, withAudio: Boolean) {
+    private fun handleStart(statusText: String, withAudio: Boolean, withGps: Boolean) {
         val cameraGranted = hasPermission(this, Manifest.permission.CAMERA)
         if (!cameraGranted) {
             Log.w(TAG, "cannot start trip foreground service: CAMERA not granted")
             stopSelf()
-        } else if (enterForegroundTyped(statusText, withAudio)) {
+        } else if (enterForegroundTyped(statusText, withAudio, withGps)) {
             running = true
             acquireWakeLock()
         } else {
@@ -69,16 +70,15 @@ class TripRecordingService : Service() {
         }
     }
 
-    private fun enterForegroundTyped(statusText: String, withAudio: Boolean): Boolean {
+    private fun enterForegroundTyped(statusText: String, withAudio: Boolean, withGps: Boolean): Boolean {
         val notification = buildNotification(this, statusText)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val includeMic = withAudio && hasPermission(this, Manifest.permission.RECORD_AUDIO)
-            val desiredType = if (includeMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            }
-            startTypedApi30(notification, desiredType, fallbackCameraOnly = includeMic)
+            val includeLocation = withGps && hasLocationPermission(this)
+            var desiredType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (includeMic) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (includeLocation) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            startTypedApi30(notification, desiredType, fallbackCameraOnly = includeMic || includeLocation)
         } else {
             runCatching {
                 startForeground(NOTIF_ID, notification)
@@ -151,17 +151,19 @@ class TripRecordingService : Service() {
         const val ACTION_START = "dev.tvsopen.trip.START_RECORDING_SERVICE"
         const val ACTION_STOP_RECORDING = "dev.tvsopen.trip.STOP_RECORDING"
         private const val EXTRA_WITH_AUDIO = "with_audio"
+        private const val EXTRA_WITH_GPS = "with_gps"
         private const val EXTRA_STATUS_TEXT = "status_text"
 
         @Volatile
         private var running: Boolean = false
 
-        fun start(context: Context, withAudio: Boolean, statusText: String) {
+        fun start(context: Context, withAudio: Boolean, statusText: String, withGps: Boolean = false) {
             val app = context.applicationContext
             if (!hasPermission(app, Manifest.permission.CAMERA)) return
             val intent = Intent(app, TripRecordingService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_WITH_AUDIO, withAudio)
+                .putExtra(EXTRA_WITH_GPS, withGps)
                 .putExtra(EXTRA_STATUS_TEXT, statusText)
             runCatching { ContextCompat.startForegroundService(app, intent) }
                 .onFailure { Log.w(TAG, "could not start foreground service: ${it.message}") }
@@ -182,6 +184,10 @@ class TripRecordingService : Service() {
 
         private fun hasPermission(context: Context, permission: String): Boolean =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+        private fun hasLocationPermission(context: Context): Boolean =
+            hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
+                hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
 
         private fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return

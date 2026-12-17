@@ -266,4 +266,45 @@ class TripExportTest {
         assertEquals(6, overlay.redrawnFrames)
         overlay.release()
     }
+
+    @Test
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun `hud bitmap overlay redraws when lost-frame corner mark activates and skips when toggled off`() {
+        val (files, manifest) = createFixtureTrip()
+        val header = JournalHeader("ronin_u368", catalog.id, catalog.revision, monoStartNs = 1_000_000_000L, 0L)
+        val journal = Journal(
+            header = header,
+            records = listOf(
+                LinkRecord(0, true),
+                FrameRecord(0, speedFrame(55)),
+                EndRecord(6_000_000),
+            ),
+            complete = true,
+            skippedLines = 0,
+        )
+        val timeline = TripTimeline.build(journal, catalog)
+        val speed = requireNotNull(catalog.signal("u368.10.speed"))
+        val layoutWithMark = HudLayout()
+            .addWidget(speed, isPortrait = false, id = "spd")
+        val layoutWithoutMark = layoutWithMark.withShowLostFrameWarning(false)
+
+        val overlayOn = HudBitmapOverlay(TripExportRequest(files, manifest, catalog, journal, timeline, layoutWithMark))
+        overlayOn.configure(Size(320, 180))
+        overlayOn.getBitmap(500_000L) // fresh -> redraw 1
+        overlayOn.getBitmap(2_000_000L) // still fresh -> cached
+        assertEquals(1, overlayOn.redrawnFrames)
+        overlayOn.getBitmap(3_500_000L) // overdue (>3.0s) -> corner warning mark activates -> redraw 2!
+        overlayOn.getBitmap(4_000_000L) // still overdue -> cached
+        assertEquals(2, overlayOn.redrawnFrames)
+        overlayOn.release()
+
+        val overlayOff = HudBitmapOverlay(
+            TripExportRequest(files, manifest, catalog, journal, timeline, layoutWithoutMark),
+        )
+        overlayOff.configure(Size(320, 180))
+        overlayOff.getBitmap(500_000L)
+        overlayOff.getBitmap(3_500_000L) // mark disabled globally -> no redraw needed!
+        assertEquals(1, overlayOff.redrawnFrames)
+        overlayOff.release()
+    }
 }

@@ -43,8 +43,28 @@ data class HudWidget(
     val rotationDegrees: Float = 0f,
     val opacity: Float = 1f,
     val backgroundOpacity: Float = 1f,
+    val iconOnOpacity: Float = 1f,
+    val iconOffOpacity: Float = 1f,
+    val textColorArgb: Int? = null,
+    val textOpacity: Float = 1f,
+    val valueColorArgb: Int? = null,
+    val valueOpacity: Float = 1f,
+    val invertBoolean: Boolean = false,
+    val thresholdMode: ThresholdMode = ThresholdMode.TERNARY,
+    val thresholdComparator: ThresholdComparator = ThresholdComparator.GREATER,
+    val thresholdVisual: ThresholdVisualStyle = ThresholdVisualStyle.AUTO,
+    val thresholdValue: Double = 0.0,
+    val lowColorArgb: Int? = null,
     val gaugeStyle: GaugeStyle = GaugeStyle.ARC,
     val barStyle: BarStyle = BarStyle.CONTINUOUS,
+    val barDirection: BarDirection = BarDirection.LEFT_TO_RIGHT,
+    val designPackId: String? = null,
+    val miniMapStyle: MiniMapStyle = MiniMapStyle.VECTOR,
+    val miniMapCamera: MiniMapCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
+    val miniMapZoom: MiniMapZoom = MiniMapZoom.MEDIUM,
+    val miniMapTrailColor: MiniMapTrailColor = MiniMapTrailColor.SPEED_HEATMAP,
+    val miniMapShowAhead: Boolean = true,
+    val miniMapDarkTiles: Boolean = true,
     val onColorArgb: Int? = null,
     val offColorArgb: Int? = null,
     val layerOrder: Int = 0,
@@ -59,16 +79,19 @@ data class HudWidget(
         val cx = centerX.takeIf(Float::isFinite)?.coerceIn(halfW, 1f - halfW) ?: HALF
         val cy = centerY.takeIf(Float::isFinite)?.coerceIn(halfH, 1f - halfH) ?: HALF
         val rot = rotationDegrees.takeIf(Float::isFinite)?.coerceIn(-MAX_ROTATION_DEG, MAX_ROTATION_DEG) ?: 0f
-        val alpha = opacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
-        val bgAlpha = backgroundOpacity.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
         return copy(
             centerX = cx,
             centerY = cy,
             width = w,
             height = h,
             rotationDegrees = rot,
-            opacity = alpha,
-            backgroundOpacity = bgAlpha,
+            opacity = sanitizeOpacity(opacity),
+            backgroundOpacity = sanitizeOpacity(backgroundOpacity),
+            iconOnOpacity = sanitizeOpacity(iconOnOpacity),
+            iconOffOpacity = sanitizeOpacity(iconOffOpacity),
+            textOpacity = sanitizeOpacity(textOpacity),
+            valueOpacity = sanitizeOpacity(valueOpacity),
+            thresholdValue = thresholdValue.takeIf(Double::isFinite) ?: 0.0,
         )
     }
 
@@ -80,6 +103,8 @@ data class HudWidget(
         internal const val DEFAULT_PORTRAIT_WIDTH = 0.42f
         internal const val DEFAULT_PORTRAIT_HEIGHT = 0.11f
         private const val HALF = 0.5f
+
+        private fun sanitizeOpacity(raw: Float): Float = raw.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
     }
 }
 
@@ -92,7 +117,9 @@ data class HudWidget(
 data class HudLayout(
     val revision: Int = 1,
     val presetId: String? = null,
+    val designPackId: String? = null,
     val hudDelayMs: Long = 0L,
+    val showLostFrameWarning: Boolean = true,
     val widgets: List<HudWidget> = emptyList(),
     val schema: Int = SCHEMA,
 ) {
@@ -120,6 +147,7 @@ data class HudLayout(
             centerY = HALF + step,
             width = baseW,
             height = baseH,
+            invertBoolean = signal.kind == SignalKind.FLAG && HudBooleanIcons.defaultInvertFor(signal.id),
             layerOrder = nextLayer,
         ).sanitized()
         return copy(revision = revision + 1, widgets = normalizeLayers(orderedWidgets() + created))
@@ -170,12 +198,25 @@ data class HudLayout(
         return if (clamped == hudDelayMs) this else copy(revision = revision + 1, hudDelayMs = clamped)
     }
 
-    /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs]. */
+    fun withShowLostFrameWarning(enabled: Boolean): HudLayout =
+        if (enabled == showLostFrameWarning) this else copy(revision = revision + 1, showLostFrameWarning = enabled)
+
+    fun withDesignPack(packId: String?): HudLayout {
+        val normalized = packId?.trim()?.takeIf { it.isNotEmpty() && !it.equals(DEFAULT_PACK_ID, ignoreCase = true) }
+        return if (normalized == designPackId) this else copy(revision = revision + 1, designPackId = normalized)
+    }
+
+    /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs] and any pack it does not set. */
     fun applyPreset(preset: HudPreset, idFactory: () -> String = ::newWidgetId): HudLayout {
         val fresh = preset.widgets
             .sortedBy { it.layerOrder }
             .mapIndexed { index, w -> w.copy(id = idFactory(), layerOrder = index).sanitized() }
-        return copy(revision = revision + 1, presetId = preset.id, widgets = fresh)
+        return copy(
+            revision = revision + 1,
+            presetId = preset.id,
+            designPackId = preset.designPackId ?: designPackId,
+            widgets = fresh,
+        )
     }
 
     private fun shiftLayer(id: String, delta: Int): HudLayout {
@@ -191,6 +232,7 @@ data class HudLayout(
 
     companion object {
         const val SCHEMA = 1
+        const val DEFAULT_PACK_ID = "default"
         const val MAX_SYNC_DELAY_MS = 60_000L
         private const val HALF = 0.5f
         private const val DUPLICATE_OFFSET = 0.04f
@@ -202,23 +244,36 @@ data class HudLayout(
         private const val ICON_LANDSCAPE_HEIGHT = 0.18f
         private const val ICON_PORTRAIT_WIDTH = 0.22f
         private const val ICON_PORTRAIT_HEIGHT = 0.11f
+        private const val MINIMAP_LANDSCAPE_WIDTH = 0.26f
+        private const val MINIMAP_LANDSCAPE_HEIGHT = 0.44f
+        private const val MINIMAP_PORTRAIT_WIDTH = 0.46f
+        private const val MINIMAP_PORTRAIT_HEIGHT = 0.26f
+        private const val SHIFT_INDICATION_ID = "u368.11.shift_indication"
         private const val ID_RADIX = 36
         private const val ID_LENGTH = 6
         private const val WIDGET_ID_BOUND = 2_176_782_336L
 
-        fun defaultPresentation(signal: SignalDef): Presentation = when (signal.kind) {
-            SignalKind.FLAG -> Presentation.ICON
+        fun defaultPresentation(signal: SignalDef): Presentation = when {
+            Presentation.MINIMAP in signal.presentations -> Presentation.MINIMAP
+            signal.kind == SignalKind.FLAG -> Presentation.ICON
+            signal.id == SHIFT_INDICATION_ID && Presentation.THRESHOLD in signal.presentations ->
+                Presentation.THRESHOLD
             else -> Presentation.VALUE
         }
 
         private fun defaultSizeFor(presentation: Presentation, isPortrait: Boolean): Pair<Float, Float> =
             when (presentation) {
+                Presentation.MINIMAP -> if (isPortrait) {
+                    MINIMAP_PORTRAIT_WIDTH to MINIMAP_PORTRAIT_HEIGHT
+                } else {
+                    MINIMAP_LANDSCAPE_WIDTH to MINIMAP_LANDSCAPE_HEIGHT
+                }
                 Presentation.GAUGE -> if (isPortrait) {
                     HudWidget.DEFAULT_PORTRAIT_WIDTH to GAUGE_PORTRAIT_HEIGHT
                 } else {
                     HudWidget.DEFAULT_LANDSCAPE_WIDTH to GAUGE_LANDSCAPE_HEIGHT
                 }
-                Presentation.ICON, Presentation.EPHEMERAL -> if (isPortrait) {
+                Presentation.THRESHOLD, Presentation.ICON, Presentation.EPHEMERAL -> if (isPortrait) {
                     ICON_PORTRAIT_WIDTH to ICON_PORTRAIT_HEIGHT
                 } else {
                     ICON_LANDSCAPE_WIDTH to ICON_LANDSCAPE_HEIGHT
@@ -244,6 +299,8 @@ data class HudPreset(
     val name: String,
     val widgets: List<HudWidget>,
     val builtIn: Boolean = false,
+    /** Design Pack this preset is styled for; applying the preset also selects it. */
+    val designPackId: String? = null,
 )
 
 /** Built-in aspect-aware presets: Blank and Speed + RPM + Gear. */
@@ -407,7 +464,9 @@ internal object HudLayoutCodec {
         .put("schema", layout.schema)
         .put("revision", layout.revision)
         .putOpt("presetId", layout.presetId)
+        .putOpt("designPackId", layout.designPackId)
         .put("hudDelayMs", layout.hudDelayMs)
+        .put("showLostFrameWarning", layout.showLostFrameWarning)
         .put("widgets", encodeWidgets(layout.widgets))
         .toString(2)
 
@@ -415,8 +474,10 @@ internal object HudLayoutCodec {
         val o = JSONObject(text)
         HudLayout(
             revision = o.getInt("revision"),
-            presetId = if (o.has("presetId") && !o.isNull("presetId")) o.getString("presetId") else null,
+            presetId = optNullableString(o, "presetId"),
+            designPackId = optNullableString(o, "designPackId"),
             hudDelayMs = o.optLong("hudDelayMs", 0L),
+            showLostFrameWarning = o.optBoolean("showLostFrameWarning", true),
             widgets = decodeWidgets(o.getJSONArray("widgets")),
             schema = o.optInt("schema", HudLayout.SCHEMA),
         )
@@ -436,8 +497,28 @@ internal object HudLayoutCodec {
                     .put("rotationDegrees", w.rotationDegrees.toDouble())
                     .put("opacity", w.opacity.toDouble())
                     .put("backgroundOpacity", w.backgroundOpacity.toDouble())
+                    .put("iconOnOpacity", w.iconOnOpacity.toDouble())
+                    .put("iconOffOpacity", w.iconOffOpacity.toDouble())
+                    .putOpt("textColorArgb", w.textColorArgb)
+                    .put("textOpacity", w.textOpacity.toDouble())
+                    .putOpt("valueColorArgb", w.valueColorArgb)
+                    .put("valueOpacity", w.valueOpacity.toDouble())
+                    .put("invertBoolean", w.invertBoolean)
+                    .put("thresholdMode", w.thresholdMode.id)
+                    .put("thresholdComparator", w.thresholdComparator.id)
+                    .put("thresholdVisual", w.thresholdVisual.id)
+                    .put("thresholdValue", w.thresholdValue)
+                    .putOpt("lowColorArgb", w.lowColorArgb)
                     .put("gaugeStyle", w.gaugeStyle.id)
                     .put("barStyle", w.barStyle.id)
+                    .put("barDirection", w.barDirection.id)
+                    .putOpt("designPackId", w.designPackId)
+                    .put("miniMapStyle", w.miniMapStyle.id)
+                    .put("miniMapCamera", w.miniMapCamera.id)
+                    .put("miniMapZoom", w.miniMapZoom.id)
+                    .put("miniMapTrailColor", w.miniMapTrailColor.id)
+                    .put("miniMapShowAhead", w.miniMapShowAhead)
+                    .put("miniMapDarkTiles", w.miniMapDarkTiles)
                     .putOpt("onColorArgb", w.onColorArgb)
                     .putOpt("offColorArgb", w.offColorArgb)
                     .put("layerOrder", w.layerOrder)
@@ -459,8 +540,36 @@ internal object HudLayoutCodec {
             rotationDegrees = o.optDouble("rotationDegrees", 0.0).toFloat(),
             opacity = o.optDouble("opacity", 1.0).toFloat(),
             backgroundOpacity = o.optDouble("backgroundOpacity", 1.0).toFloat(),
+            iconOnOpacity = o.optDouble("iconOnOpacity", 1.0).toFloat(),
+            iconOffOpacity = o.optDouble("iconOffOpacity", 1.0).toFloat(),
+            textColorArgb = optNullableInt(o, "textColorArgb"),
+            textOpacity = o.optDouble("textOpacity", 1.0).toFloat(),
+            valueColorArgb = optNullableInt(o, "valueColorArgb"),
+            valueOpacity = o.optDouble("valueOpacity", 1.0).toFloat(),
+            invertBoolean = o.optBoolean("invertBoolean", false),
+            thresholdMode = ThresholdMode.fromIdOrName(o.optString("thresholdMode", ThresholdMode.TERNARY.id)),
+            thresholdComparator = ThresholdComparator.fromIdOrName(
+                o.optString("thresholdComparator", ThresholdComparator.GREATER.id),
+            ),
+            thresholdVisual = ThresholdVisualStyle.fromIdOrName(
+                o.optString("thresholdVisual", ThresholdVisualStyle.AUTO.id),
+            ),
+            thresholdValue = o.optDouble("thresholdValue", 0.0),
+            lowColorArgb = optNullableInt(o, "lowColorArgb"),
             gaugeStyle = GaugeStyle.fromIdOrName(o.optString("gaugeStyle", GaugeStyle.ARC.id)),
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
+            barDirection = BarDirection.fromIdOrName(o.optString("barDirection", BarDirection.LEFT_TO_RIGHT.id)),
+            designPackId = optNullableString(o, "designPackId"),
+            miniMapStyle = MiniMapStyle.fromIdOrName(o.optString("miniMapStyle", MiniMapStyle.VECTOR.id)),
+            miniMapCamera = MiniMapCameraMode.fromIdOrName(
+                o.optString("miniMapCamera", MiniMapCameraMode.FOLLOW_HEADING_UP.id),
+            ),
+            miniMapZoom = MiniMapZoom.fromIdOrName(o.optString("miniMapZoom", MiniMapZoom.MEDIUM.id)),
+            miniMapTrailColor = MiniMapTrailColor.fromIdOrName(
+                o.optString("miniMapTrailColor", MiniMapTrailColor.SPEED_HEATMAP.id),
+            ),
+            miniMapShowAhead = o.optBoolean("miniMapShowAhead", true),
+            miniMapDarkTiles = o.optBoolean("miniMapDarkTiles", true),
             onColorArgb = optNullableInt(o, "onColorArgb"),
             offColorArgb = optNullableInt(o, "offColorArgb"),
             layerOrder = o.optInt("layerOrder", i),
@@ -473,6 +582,9 @@ internal object HudLayoutCodec {
 
     private fun optNullableInt(o: JSONObject, key: String): Int? =
         if (o.has(key) && !o.isNull(key)) o.getInt(key) else null
+
+    private fun optNullableString(o: JSONObject, key: String): String? =
+        if (o.has(key) && !o.isNull(key)) o.getString(key).trim().takeIf { it.isNotEmpty() } else null
 
     private const val LEGACY_INDICATOR = "INDICATOR"
 }
