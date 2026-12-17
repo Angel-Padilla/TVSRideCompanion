@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * Persistent registry and `.hudpack` / `.zip` importer for custom HUD Design Packs.
  *
  * Packs live under `<filesDir>/hud_packs/<packId>/` with `manifest.json`, `icons/<name>.svg`,
- * and `fonts/<name>.ttf|.otf`. Thread-safe for concurrent access from UI previews and
+ * `fonts/<name>.ttf|.otf`, and optional `layouts/<name>.json` widget arrangements. Thread-safe for concurrent access from UI previews and
  * background Media3 MP4 export jobs.
  */
 @Suppress("TooManyFunctions") // cohesive disk store, safe ZIP importer, and pack resolver
@@ -39,6 +39,13 @@ class HudDesignPackStore(private val rootDir: File) {
             .filter { it.isDirectory && !it.name.startsWith(".") && File(it, MANIFEST_FILE).isFile }
             .mapNotNull { dir -> getPack(dir.name)?.summary }
             .sortedBy { it.name.lowercase() }
+    }
+
+    /** Widget arrangements bundled by installed packs that fit the video orientation, in pack order. */
+    fun layoutPresets(isPortrait: Boolean): List<HudPreset> = listSummaries().flatMap { summary ->
+        getPack(summary.id)?.loadedLayouts.orEmpty()
+            .filter { it.orientation.fits(isPortrait) }
+            .map { it.preset }
     }
 
     fun getPack(packId: String?): HudDesignPack? {
@@ -221,8 +228,27 @@ class HudDesignPackStore(private val rootDir: File) {
                 }
             }
         }
-        return HudDesignPack(effectiveManifest, loadedFonts, loadedIcons)
+        val loadedLayouts = loadLayouts(dir, canonicalRoot, effectiveManifest)
+        return HudDesignPack(effectiveManifest, loadedFonts, loadedIcons, loadedLayouts)
     }
+
+    private fun loadLayouts(dir: File, canonicalRoot: String, manifest: HudDesignPackManifest): List<HudPackLayout> =
+        manifest.layouts.mapIndexed { index, entry ->
+            val file = resolveChildInside(dir, canonicalRoot, entry.relativePath)
+            requireIo(file.isFile) { "Layout '${entry.name}' file not found: ${entry.relativePath}" }
+            val widgets = HudPackLayouts.decodeWidgets(file.readText(StandardCharsets.UTF_8))
+            requireIo(widgets != null) { "Layout '${entry.name}' is not a valid layout: ${entry.relativePath}" }
+            HudPackLayout(
+                orientation = entry.orientation,
+                preset = HudPreset(
+                    id = "pack:${manifest.summary.id}:$index",
+                    name = "${manifest.summary.name}: ${entry.name}",
+                    widgets = checkNotNull(widgets),
+                    builtIn = true,
+                    designPackId = manifest.summary.id,
+                ),
+            )
+        }
 
     private fun requireIo(condition: Boolean, lazyMessage: () -> String) {
         if (!condition) throw IOException(lazyMessage())
@@ -259,7 +285,8 @@ class HudDesignPackStore(private val rootDir: File) {
 
 /**
  * Exports a ready-to-customize `.hudpack` starter ZIP archive demonstrating custom SVGs,
- * fonts, typography decorations, Gauge/Bar theming, and all 4 intra-element layout modes.
+ * fonts, typography decorations, Gauge/Bar theming, all 4 intra-element layout modes, and
+ * a bundled widget layout.
  */
 object HudDesignPackTemplate {
     const val SUGGESTED_FILE_NAME = "sample-rally-template.hudpack"
@@ -287,6 +314,7 @@ object HudDesignPackTemplate {
 
         ZipOutputStream(output).use { zos ->
             putUtf8Entry(zos, "manifest.json", buildSampleManifestJson(includeFontFile = bundledSystemFont != null))
+            putUtf8Entry(zos, "layouts/landscape.json", SAMPLE_LAYOUT)
             for ((path, svg) in SAMPLE_SVGS) {
                 putUtf8Entry(zos, path, svg)
             }
@@ -332,6 +360,9 @@ object HudDesignPackTemplate {
     "shift_up":   { "file": "icons/shift_up.svg",   "tint": "state" },
     "shift_down": { "file": "icons/shift_down.svg", "tint": "state" }
   },
+  "layouts": [
+    { "name": "Landscape", "orientation": "landscape", "file": "layouts/landscape.json" }
+  ],
   "defaults": {
     "card": {
       "fillColor": "#D9101622",
@@ -451,6 +482,25 @@ object HudDesignPackTemplate {
       "lowColor": "#FFFF3B5C"
     }
   }
+}
+    """.trimIndent() + "\n"
+
+    private val SAMPLE_LAYOUT = """
+{
+  "widgets": [
+    {
+      "signalId": "u368.10.speed", "presentation": "VALUE",
+      "centerX": 0.16, "centerY": 0.86, "width": 0.24, "height": 0.18
+    },
+    {
+      "signalId": "u368.10.rpm", "presentation": "BAR", "barStyle": "segmented",
+      "centerX": 0.50, "centerY": 0.10, "width": 0.40, "height": 0.14
+    },
+    {
+      "signalId": "u368.11.gear", "presentation": "VALUE",
+      "centerX": 0.86, "centerY": 0.86, "width": 0.18, "height": 0.18
+    }
+  ]
 }
     """.trimIndent() + "\n"
 

@@ -443,6 +443,7 @@ data class HudDesignPackManifest(
     val categories: Map<String, HudStylePatch>,
     val presentations: Map<Presentation, HudStylePatch>,
     val elements: List<Pair<String, HudStylePatch>>,
+    val layouts: List<HudPackLayoutEntry> = emptyList(),
 )
 
 /** Fully cascaded and asset-linked style for rendering a single HUD widget at 60 fps. */

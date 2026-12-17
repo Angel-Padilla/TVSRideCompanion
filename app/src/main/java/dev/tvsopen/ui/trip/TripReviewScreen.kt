@@ -560,13 +560,16 @@ internal fun ReviewInteractiveChrome(
         ) {
             DesignPacksDrawerContent(
                 packs = state.designPacks,
+                layoutPresets = state.presets.filter { it.designPackId != null },
                 activePackId = state.layout.designPackId,
+                activePresetId = state.layout.presetId,
                 statusMessage = state.packMessage,
                 statusIsError = state.packError,
                 onSelectPack = toolActions.designPackActions.onSelectLayoutPack,
                 onImportPack = toolActions.designPackActions.onImportPack,
                 onExportSamplePack = toolActions.designPackActions.onExportSamplePack,
                 onDeletePack = toolActions.designPackActions.onDeletePack,
+                onApplyLayout = toolActions.designPackActions.onApplyLayout,
             )
         }
         ReviewSideDrawer(

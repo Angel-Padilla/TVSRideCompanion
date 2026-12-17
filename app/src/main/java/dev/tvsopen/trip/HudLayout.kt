@@ -206,12 +206,17 @@ data class HudLayout(
         return if (normalized == designPackId) this else copy(revision = revision + 1, designPackId = normalized)
     }
 
-    /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs]. */
+    /** Replace widgets with an editable copy of [preset], keeping [hudDelayMs] and any pack it does not set. */
     fun applyPreset(preset: HudPreset, idFactory: () -> String = ::newWidgetId): HudLayout {
         val fresh = preset.widgets
             .sortedBy { it.layerOrder }
             .mapIndexed { index, w -> w.copy(id = idFactory(), layerOrder = index).sanitized() }
-        return copy(revision = revision + 1, presetId = preset.id, widgets = fresh)
+        return copy(
+            revision = revision + 1,
+            presetId = preset.id,
+            designPackId = preset.designPackId ?: designPackId,
+            widgets = fresh,
+        )
     }
 
     private fun shiftLayer(id: String, delta: Int): HudLayout {
@@ -294,6 +299,8 @@ data class HudPreset(
     val name: String,
     val widgets: List<HudWidget>,
     val builtIn: Boolean = false,
+    /** Design Pack this preset is styled for; applying the preset also selects it. */
+    val designPackId: String? = null,
 )
 
 /** Built-in aspect-aware presets: Blank and Speed + RPM + Gear. */

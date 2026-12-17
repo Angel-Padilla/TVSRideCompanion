@@ -40,6 +40,7 @@ import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.HudBooleanIcons
 import dev.tvsopen.trip.HudDesignPackSummary
 import dev.tvsopen.trip.HudLayout
+import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudPresets
 import dev.tvsopen.trip.MiniMapCameraMode
 import dev.tvsopen.trip.MiniMapStyle
@@ -414,6 +415,34 @@ class TripReviewDrawerTest {
     }
 
     @Test
+    fun designPacksDrawerPlacesBundledLayout() {
+        var latestLayout: HudLayout? = null
+        val starter = HudPresets.starter(RoninU368Signals.catalog, isPortrait = false)
+        val packLayout = starter.copy(
+            id = "pack:rally-cyber:0",
+            name = "Rally: Cyber: Landscape",
+            widgets = starter.widgets.take(1),
+            designPackId = "rally-cyber",
+        )
+        composeRule.setContent {
+            TVSRideTheme {
+                ReviewOverlayHarness(
+                    designPacks = listOf(HudDesignPackSummary("rally-cyber", "Rally: Cyber")),
+                    presets = listOf(starter, packLayout),
+                ) { latestLayout = it }
+            }
+        }
+
+        composeRule.onNodeWithTag(REVIEW_TOOLS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithTag(REVIEW_PACKS_BUTTON_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithText("Landscape").performScrollTo().performClick()
+
+        assertEquals("pack:rally-cyber:0", latestLayout?.presetId)
+        assertEquals("rally-cyber", latestLayout?.designPackId)
+        assertEquals(1, latestLayout?.widgets?.size)
+    }
+
+    @Test
     fun designPacksDrawerAppliesLayoutPackExportsSampleAndAllowsPerElementPackOverride() {
         var latestLayout: HudLayout? = null
         var sampleExportClicks = 0
@@ -457,6 +486,7 @@ private fun ReviewOverlayHarness(
     initialLayout: HudLayout? = null,
     includeStage: Boolean = false,
     designPacks: List<HudDesignPackSummary> = emptyList(),
+    presets: List<HudPreset> = emptyList(),
     onExportSamplePack: () -> Unit = {},
     onLayoutChanged: (HudLayout) -> Unit,
 ) {
@@ -496,6 +526,7 @@ private fun ReviewOverlayHarness(
         ),
         layout = layout,
         designPacks = designPacks,
+        presets = presets,
         selectedWidgetId = selectedId,
         durationUs = 60_000_000L,
     )
@@ -621,6 +652,10 @@ private fun ReviewOverlayHarness(
                         onLayoutChanged(layout)
                     },
                     onExportSamplePack = onExportSamplePack,
+                    onApplyLayout = { preset ->
+                        layout = layout.applyPreset(preset)
+                        onLayoutChanged(layout)
+                    },
                 ),
             ),
         )

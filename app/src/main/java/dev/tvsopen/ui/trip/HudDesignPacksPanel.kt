@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import dev.tvsopen.trip.HudDesignPackSummary
 import dev.tvsopen.trip.HudDesignPackTemplate
 import dev.tvsopen.trip.HudLayout
+import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.TripReviewController
 import dev.tvsopen.ui.theme.LocalTilePalette
 
@@ -49,6 +50,7 @@ internal class DesignPackActions(
     val onImportPack: () -> Unit = {},
     val onExportSamplePack: () -> Unit = {},
     val onDeletePack: (String) -> Unit = {},
+    val onApplyLayout: (HudPreset) -> Unit = {},
 )
 
 @Composable
@@ -72,25 +74,30 @@ internal fun rememberDesignPackActions(
         onImportPack = { importLauncher.launch(PACK_IMPORT_MIME_TYPES) },
         onExportSamplePack = { exportSampleLauncher.launch(HudDesignPackTemplate.SUGGESTED_FILE_NAME) },
         onDeletePack = controller::deleteDesignPack,
+        onApplyLayout = controller::applyPreset,
     )
 }
 
 /**
  * Right-hand drawer body for managing HUD Design Packs (`.hudpack` / `.zip`):
  * selecting the active clip-wide design pack, importing custom packs with SVGs/fonts/manifest,
- * exporting a starter `.hudpack` template, and deleting installed packs.
+ * placing the widget layouts a pack bundles, exporting a starter `.hudpack` template, and
+ * deleting installed packs.
  */
 @Suppress("LongParameterList") // stateless drawer body binding pack list, active selection, and import/export actions
 @Composable
 internal fun DesignPacksDrawerContent(
     packs: List<HudDesignPackSummary>,
+    layoutPresets: List<HudPreset>,
     activePackId: String?,
+    activePresetId: String?,
     statusMessage: String?,
     statusIsError: Boolean,
     onSelectPack: (String?) -> Unit,
     onImportPack: () -> Unit,
     onExportSamplePack: () -> Unit,
     onDeletePack: (String) -> Unit,
+    onApplyLayout: (HudPreset) -> Unit,
 ) {
     Text(
         text = "Apply a custom design pack across this clip's HUD, or mix packs per element inside Element Options.",
@@ -145,6 +152,39 @@ internal fun DesignPacksDrawerContent(
             onSelect = { onSelectPack(pack.id) },
             onDelete = { onDeletePack(pack.id) },
         )
+        PackLayoutChips(
+            packName = pack.name,
+            layouts = layoutPresets.filter { it.designPackId == pack.id },
+            activePresetId = activePresetId,
+            onApplyLayout = onApplyLayout,
+        )
+    }
+}
+
+/** One chip per widget layout bundled in a pack; tapping replaces the clip's elements with it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PackLayoutChips(
+    packName: String,
+    layouts: List<HudPreset>,
+    activePresetId: String?,
+    onApplyLayout: (HudPreset) -> Unit,
+) {
+    if (layouts.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Place layout:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (layout in layouts) {
+            FilterChip(
+                selected = layout.id == activePresetId,
+                onClick = { onApplyLayout(layout) },
+                label = { Text(layout.name.removePrefix("$packName: ")) },
+                modifier = Modifier.testTag("pack_layout_${layout.id}"),
+            )
+        }
     }
 }
 

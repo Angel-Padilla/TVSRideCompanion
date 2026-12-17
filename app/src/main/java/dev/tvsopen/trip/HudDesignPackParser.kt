@@ -16,6 +16,7 @@ class HudDesignPack internal constructor(
     val manifest: HudDesignPackManifest,
     internal val loadedFonts: Map<String, Typeface>,
     internal val loadedIcons: Map<String, HudResolvedPackIcon>,
+    internal val loadedLayouts: List<HudPackLayout> = emptyList(),
 ) {
     val id: String get() = manifest.summary.id
     val summary: HudDesignPackSummary get() = manifest.summary
@@ -222,7 +223,25 @@ internal object HudDesignPackManifestParser {
         val categories = parseCategories(root.optJSONObject("categories"))
         val presentations = parsePresentations(root.optJSONObject("presentations"))
         val elements = parseElements(root.optJSONObject("elements"))
-        return HudDesignPackManifest(summary, fonts, icons, defaults, categories, presentations, elements)
+        val layouts = parseLayouts(root.optJSONArray("layouts"))
+        return HudDesignPackManifest(summary, fonts, icons, defaults, categories, presentations, elements, layouts)
+    }
+
+    private fun parseLayouts(arr: JSONArray?): List<HudPackLayoutEntry> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i)
+            val file = obj?.let { optTrimmed(it, "file") }
+            if (obj == null || file == null) {
+                null
+            } else {
+                HudPackLayoutEntry(
+                    name = optTrimmed(obj, "name") ?: "Layout ${i + 1}",
+                    relativePath = file,
+                    orientation = HudPackLayoutOrientation.fromRaw(optTrimmed(obj, "orientation")),
+                )
+            }
+        }
     }
 
     private fun parseFonts(obj: JSONObject?): Map<String, String> {

@@ -199,7 +199,7 @@ class TripReviewController(
         val widgets = current.layout.widgets
         scope.launch(Dispatchers.IO) {
             runCatching { presetStore.save(name, widgets) }
-            val refreshed = presetStore.listAll(catalog, isPortrait)
+            val refreshed = availablePresets(catalog, isPortrait)
             _state.update { it.copy(presets = refreshed) }
         }
     }
@@ -210,7 +210,7 @@ class TripReviewController(
         val isPortrait = current.isPortrait
         scope.launch(Dispatchers.IO) {
             runCatching { presetStore.delete(presetId) }
-            val refreshed = presetStore.listAll(catalog, isPortrait)
+            val refreshed = availablePresets(catalog, isPortrait)
             _state.update { it.copy(presets = refreshed) }
         }
     }
@@ -224,14 +224,21 @@ class TripReviewController(
         scope.launch {
             val result = designPackStore.importFromUri(app, uri)
             val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            val presets = refreshedPresets()
             result.fold(
                 onSuccess = { summary ->
-                    mutateLayout { it.withDesignPack(summary.id) }
+                    val packLayouts = presets.filter { it.designPackId == summary.id }
+                    val widgetsBefore = _state.value.layout.widgets
+                    mutateLayout {
+                        it.withImportedPack(summary.id, packLayouts, _state.value.catalog, _state.value.isPortrait)
+                    }
+                    val placed = _state.value.layout.widgets != widgetsBefore
                     _state.update {
                         it.copy(
                             designPacks = refreshed,
+                            presets = presets,
                             packGeneration = designPackStore.generation,
-                            packMessage = "Imported \"${summary.name}\"",
+                            packMessage = importMessage(summary.name, packLayouts.isNotEmpty(), placed),
                             packError = false,
                         )
                     }
@@ -249,10 +256,22 @@ class TripReviewController(
         }
     }
 
+    private suspend fun refreshedPresets(): List<HudPreset> {
+        val current = _state.value
+        return withContext(Dispatchers.IO) { availablePresets(current.catalog, current.isPortrait) }
+    }
+
+    private fun importMessage(packName: String, hasLayouts: Boolean, placed: Boolean): String = when {
+        placed -> "Imported \"$packName\" and placed its layout"
+        hasLayouts -> "Imported \"$packName\". Your elements were kept; tap a layout below to replace them."
+        else -> "Imported \"$packName\""
+    }
+
     fun deleteDesignPack(packId: String) {
         scope.launch {
             val deleted = withContext(Dispatchers.IO) { designPackStore.deletePack(packId) }
             val refreshed = withContext(Dispatchers.IO) { designPackStore.listSummaries() }
+            val presets = refreshedPresets()
             if (deleted) {
                 if (_state.value.layout.designPackId == packId) {
                     mutateLayout { it.withDesignPack(null) }
@@ -266,6 +285,7 @@ class TripReviewController(
             _state.update {
                 it.copy(
                     designPacks = refreshed,
+                    presets = presets,
                     packGeneration = designPackStore.generation,
                     packMessage = if (deleted) "Removed pack \"$packId\"" else null,
                     packError = false,
@@ -424,7 +444,7 @@ class TripReviewController(
         val layout = store.loadHud(files) ?: defaultLayout(catalog, isPortrait).also {
             runCatching { store.saveHud(files, it) }
         }
-        val presets = presetStore.listAll(catalog, isPortrait)
+        val presets = availablePresets(catalog, isPortrait)
         val packs = designPackStore.listSummaries()
         val lastExport = ExportJobStore.recoverIfInterrupted(files)
         return State(
@@ -441,6 +461,10 @@ class TripReviewController(
             export = lastExport,
         )
     }
+
+    /** Built-in and saved presets, then the layouts bundled in installed Design Packs. */
+    private fun availablePresets(catalog: SignalCatalog?, isPortrait: Boolean): List<HudPreset> =
+        presetStore.listAll(catalog, isPortrait) + designPackStore.layoutPresets(isPortrait)
 
     private fun defaultLayout(catalog: SignalCatalog?, isPortrait: Boolean): HudLayout =
         if (catalog != null) {
