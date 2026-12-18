@@ -65,6 +65,7 @@ fun MoreScreen(
         ridesSection()
         dataExportSection()
         connectionSection(
+            prefs = prefs,
             connection = connection,
             autoConnect = autoConnect,
             onAutoConnectChange = onAutoConnectChange,

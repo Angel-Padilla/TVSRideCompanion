@@ -22,6 +22,7 @@ import dev.tvsopen.session.ParkedInfo
 import java.util.Locale
 import dev.tvsopen.Nucleus
 import dev.tvsopen.R
+import dev.tvsopen.bikelog.BikeLogManager
 import dev.tvsopen.log.Log
 import dev.tvsopen.nav.MapsNotificationListener
 import dev.tvsopen.nav.NavInstruction
@@ -94,6 +95,7 @@ class RideService : android.app.Service() {
         }
         override fun publish(state: ConnectionState, model: VehicleModel, address: String?) {
             Session.onConnection(state, model, address)
+            BikeLogManager.shared(this@RideService).onConnectionChanged(state, model, address)
         }
         override fun publishedState(): ConnectionState = Session.connection.value.state
         override fun notify(text: String) { this@RideService.notify(text) }
@@ -378,6 +380,12 @@ class RideService : android.app.Service() {
                 launch {
                     transport.stageEvents.collect { ev ->
                         Session.onGattStage(ev.stage, ev.detail)
+                        BikeLogManager.shared(this@RideService).onGattStage(
+                            SystemClock.elapsedRealtimeNanos(),
+                            System.currentTimeMillis(),
+                            ev.stage,
+                            ev.detail,
+                        )
                     }
                 }
                 if (model == VehicleModel.RONIN_U368) {
@@ -399,23 +407,25 @@ class RideService : android.app.Service() {
                     transport.frames.collect { frame ->
                         if (frame.direction != BleFrame.Direction.INBOUND) return@collect
                         val response = driver.buildChallengeResponse(frame.bytes)
+                        val bikeLogs = BikeLogManager.shared(this@RideService)
                         if (response != null) {
+                            bikeLogs.onChallengeFrame(frame.atElapsedNanos, frame.atMillis, frame.bytes)
                             Log.i(TAG, "answering cluster challenge")
                             transport.write(response)
                         } else {
                             val decoded = driver.decode(frame.bytes)
                             if (decoded != null) {
                                 Session.onFrameAccepted(decoded.dataId, frame.bytes.contentHashCode(), frame.atMillis)
+                                bikeLogs.onAcceptedFrame(frame.atElapsedNanos, frame.atMillis, frame.bytes, decoded)
                                 // Accepted frames only, stamped at receipt, for
                                 // a running trip recording (no-op otherwise).
                                 TelemetryTap.onFrame(frame.atElapsedNanos, frame.bytes)
                                 Session.onFrame(decoded)
                                 handleClusterButton(driver, decoded)
                             } else {
-                                Session.onFrameRejected(
-                                    FrameInspector.inspectRejected(driver, frame.bytes),
-                                    frame.atMillis,
-                                )
+                                val rejection = FrameInspector.inspectRejected(driver, frame.bytes)
+                                Session.onFrameRejected(rejection, frame.atMillis)
+                                bikeLogs.onRejectedFrame(frame.atElapsedNanos, frame.atMillis, frame.bytes, rejection)
                             }
                         }
                     }

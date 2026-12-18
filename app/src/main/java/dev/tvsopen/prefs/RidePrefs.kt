@@ -7,6 +7,7 @@
 package dev.tvsopen.prefs
 
 import android.content.Context
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -313,6 +314,26 @@ class RidePrefs private constructor(private val ctx: Context) {
 
     val tripFrameRateFlow: StateFlow<Int> = _tripFrameRate.asStateFlow()
 
+    private val _autoLogBikes = MutableStateFlow(
+        sp.getStringSet(KEY_AUTO_LOG_BIKES, emptySet())
+            .orEmpty()
+            .mapNotNull(::normalizeBikeAddress)
+            .toSet(),
+    )
+
+    /** Normalized uppercase MAC addresses of motorcycles opted into automatic connection logging. */
+    var autoLogBikes: Set<String>
+        get() = _autoLogBikes.value
+        set(value) {
+            val normalized = value.mapNotNull(::normalizeBikeAddress).toSet()
+            if (normalized != _autoLogBikes.value) {
+                _autoLogBikes.value = normalized
+                sp.edit().putStringSet(KEY_AUTO_LOG_BIKES, normalized).apply()
+            }
+        }
+
+    val autoLogBikesFlow: StateFlow<Set<String>> = _autoLogBikes.asStateFlow()
+
     companion object {
         private const val NAME = "tvsride"
         private const val KEY_RIDE_MODE = "ride_mode"
@@ -344,7 +365,11 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_TRIP_FRAME_RATE = "trip_frame_rate"
         private const val DEFAULT_TRIP_QUALITY = "1080p"
         private const val DEFAULT_TRIP_FPS = 30
+        private const val KEY_AUTO_LOG_BIKES = "auto_log_bikes"
         private const val KEY_SELECTED_MODEL_PREFIX = "selected_model_"
+
+        fun normalizeBikeAddress(address: String?): String? =
+            address?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)
 
         private fun modelKey(address: String) = "$KEY_SELECTED_MODEL_PREFIX$address"
 
@@ -357,4 +382,14 @@ class RidePrefs private constructor(private val ctx: Context) {
                     .also { instance = it }
             }
     }
+}
+
+fun RidePrefs.isBikeAutoLogEnabled(address: String?): Boolean {
+    val norm = RidePrefs.normalizeBikeAddress(address) ?: return false
+    return norm in autoLogBikes
+}
+
+fun RidePrefs.setBikeAutoLogEnabled(address: String, enabled: Boolean) {
+    val norm = RidePrefs.normalizeBikeAddress(address) ?: return
+    autoLogBikes = if (enabled) autoLogBikes + norm else autoLogBikes - norm
 }

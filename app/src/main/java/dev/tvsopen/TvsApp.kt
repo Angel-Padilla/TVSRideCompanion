@@ -9,6 +9,7 @@
 package dev.tvsopen
 
 import android.app.Application
+import dev.tvsopen.bikelog.BikeLogManager
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.session.Session
@@ -29,5 +30,7 @@ class TvsApp : Application() {
         // Restore the riding state so the toggle reflects what survived a
         // restart rather than silently reverting to off.
         Session.setRideMode(RidePrefs.load(this).rideMode)
+        // Index any saved (or crash-interrupted) per-motorcycle compressed logs.
+        BikeLogManager.shared(this)
     }
 }

@@ -19,17 +19,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tvsopen.R
+import dev.tvsopen.bikelog.formatShortBikeAddress
+import dev.tvsopen.prefs.RidePrefs
+import dev.tvsopen.prefs.setBikeAutoLogEnabled
+import dev.tvsopen.protocol.VehicleModel
 import dev.tvsopen.session.ConnectionSnapshot
 import dev.tvsopen.transport.label
+import dev.tvsopen.transport.vehicleModelOrNull
 import dev.tvsopen.ui.SectionLabel
 import dev.tvsopen.ui.SettingSwitchRow
 
-/** Current link, scan/disconnect, and presence-based auto-connect. */
+internal const val CONNECTION_AUTO_BIKE_LOG_SWITCH_TAG = "connection_auto_bike_log_switch"
+
+/** Current link, scan/disconnect, presence-based auto-connect, and per-motorcycle auto-logging. */
+@Suppress("LongParameterList") // stateless LazyList section forwarding connection state and actions
 internal fun LazyListScope.connectionSection(
+    prefs: RidePrefs,
     connection: ConnectionSnapshot,
     autoConnect: Boolean,
     onAutoConnectChange: (Boolean) -> Unit,
@@ -39,6 +51,7 @@ internal fun LazyListScope.connectionSection(
     item { SectionLabel(stringResource(R.string.more_section_connection)) }
     item {
         ConnectionCard(
+            prefs = prefs,
             connection = connection,
             autoConnect = autoConnect,
             onAutoConnectChange = onAutoConnectChange,
@@ -48,8 +61,10 @@ internal fun LazyListScope.connectionSection(
     }
 }
 
+@Suppress("LongParameterList") // connection card binding link snapshot, scan/disconnect, and per-bike switches
 @Composable
 internal fun ConnectionCard(
+    prefs: RidePrefs,
     connection: ConnectionSnapshot,
     autoConnect: Boolean,
     onAutoConnectChange: (Boolean) -> Unit,
@@ -57,6 +72,11 @@ internal fun ConnectionCard(
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val autoLogBikes by prefs.autoLogBikesFlow.collectAsStateWithLifecycle()
+    val targetAddress = connection.address ?: prefs.lastAddress
+    val normalizedTarget = RidePrefs.normalizeBikeAddress(targetAddress)
+    val targetModelName = resolveBikeDisplayName(prefs, connection, targetAddress)
+
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(connection.model.displayName, style = MaterialTheme.typography.titleMedium)
@@ -82,6 +102,32 @@ internal fun ConnectionCard(
                 checked = autoConnect,
                 onCheckedChange = onAutoConnectChange,
             )
+            if (normalizedTarget != null) {
+                HorizontalDivider()
+                SettingSwitchRow(
+                    title = stringResource(R.string.more_auto_bike_log_title),
+                    subtitle = stringResource(
+                        R.string.more_auto_bike_log_body,
+                        targetModelName,
+                        formatShortBikeAddress(normalizedTarget),
+                    ),
+                    checked = normalizedTarget in autoLogBikes,
+                    onCheckedChange = { prefs.setBikeAutoLogEnabled(normalizedTarget, it) },
+                    modifier = Modifier.testTag(CONNECTION_AUTO_BIKE_LOG_SWITCH_TAG),
+                )
+            }
         }
     }
+}
+
+private fun resolveBikeDisplayName(
+    prefs: RidePrefs,
+    connection: ConnectionSnapshot,
+    targetAddress: String?,
+): String {
+    if (connection.address != null && connection.model != VehicleModel.UNKNOWN) {
+        return connection.model.displayName
+    }
+    val modelId = targetAddress?.let(prefs::selectedModel) ?: prefs.lastModelId
+    return vehicleModelOrNull(modelId)?.displayName ?: connection.model.displayName
 }

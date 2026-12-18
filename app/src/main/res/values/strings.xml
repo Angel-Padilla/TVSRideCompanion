@@ -57,6 +57,8 @@
     <string name="more_connection_disconnect">Disconnect</string>
     <string name="more_auto_connect_title">Auto-connect near vehicle</string>
     <string name="more_auto_connect_body">Android 12+: connect when the paired cluster becomes reachable, without opening the app.</string>
+    <string name="more_auto_bike_log_title">Auto-record bike log</string>
+    <string name="more_auto_bike_log_body">Save all received BLE frames for %1$s (%2$s) to a compressed log while connected; ends on disconnect.</string>
 
     <!-- Permissions -->
     <string name="more_notif_access_receiving">Notification access: granted and receiving</string>

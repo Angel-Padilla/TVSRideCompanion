@@ -30,17 +30,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.tvsopen.bikelog.BikeLogManager
 import dev.tvsopen.log.Level
 import dev.tvsopen.log.Log
 import dev.tvsopen.log.LogRecord
+import dev.tvsopen.prefs.RidePrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,131 +63,194 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun LogScreen(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val bikeLogManager = remember { BikeLogManager.shared(ctx) }
+    val prefs = remember { RidePrefs.load(ctx) }
+    var showBikeLogs by rememberSaveable { mutableStateOf(false) }
 
+    Column(modifier.fillMaxSize()) {
+        LogTabModeRow(
+            showBikeLogs = showBikeLogs,
+            bikeLogManager = bikeLogManager,
+            onSelectLive = { showBikeLogs = false },
+            onSelectBikeLogs = { showBikeLogs = true },
+        )
+        if (showBikeLogs) {
+            HorizontalDivider()
+            BikeLogsPanel(
+                manager = bikeLogManager,
+                prefs = prefs,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LiveLogBody(modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+internal const val LOG_MODE_LIVE_TAG = "log_mode_live"
+internal const val LOG_MODE_BIKE_TAG = "log_mode_bike"
+
+@Composable
+private fun LogTabModeRow(
+    showBikeLogs: Boolean,
+    bikeLogManager: BikeLogManager,
+    onSelectLive: () -> Unit,
+    onSelectBikeLogs: () -> Unit,
+) {
+    val activeLog by bikeLogManager.activeLog.collectAsStateWithLifecycle()
+    val savedLogs by bikeLogManager.savedLogs.collectAsStateWithLifecycle()
+    val bikeTabLabel = when {
+        activeLog != null -> "Bike logs · REC"
+        savedLogs.isNotEmpty() -> "Bike logs (${savedLogs.size})"
+        else -> "Bike logs"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = !showBikeLogs,
+            onClick = onSelectLive,
+            label = { Text("Live log", fontSize = MODE_CHIP_FONT_SIZE) },
+            modifier = Modifier.testTag(LOG_MODE_LIVE_TAG),
+        )
+        FilterChip(
+            selected = showBikeLogs,
+            onClick = onSelectBikeLogs,
+            label = { Text(bikeTabLabel, fontSize = MODE_CHIP_FONT_SIZE) },
+            modifier = Modifier.testTag(LOG_MODE_BIKE_TAG),
+        )
+    }
+}
+
+private const val FOLLOW_BOTTOM_SLOP = 5
+private val FILTER_LEVEL_FONT_SIZE = 11.sp
+private val MODE_CHIP_FONT_SIZE = 12.sp
+
+@Composable
+private fun LiveLogBody(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val records by Log.records.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    // Default to INFO, not DEBUG. Raw hex frames are DEBUG records, and a live
-    // link produces one per channel per second at best; opening the tab on
-    // DEBUG buried the events that explain a session (service created,
-    // connected, subscribed, decoded) under a wall of telemetry. The frames are
-    // one tap away and the caption below says so.
     var minLevel by remember { mutableStateOf(Level.INFO) }
     var autoScroll by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLiveLogExportLauncher()
+    val visible = remember(records, minLevel) { records.filter { it.level >= minLevel } }
 
-    // Let the rider pick where the bundle goes (Downloads, Drive, ...). The
-    // app-scoped Android/data folder is hidden from most file managers, so a
-    // file saved there was effectively lost to anyone without adb.
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult // cancelled
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    ctx.contentResolver.openOutputStream(uri)?.use { Log.exportTo(it) } ?: false
-                }.getOrDefault(false)
-            }
-            Toast.makeText(
-                ctx,
-                if (ok) "Log saved" else "Export failed",
-                Toast.LENGTH_SHORT,
-            ).show()
-            // No URI in the log: it can carry a display name or path.
-            if (ok) Log.i(TAG, "exported logs") else Log.w(TAG, "log export failed")
-        }
-    }
-
-    // One snapshot per publish, not one per frame. The filter is the only
-    // expensive work this screen does on a record update.
-    val visible = remember(records, minLevel) {
-        records.filter { it.level >= minLevel }
-    }
-
-    // Turning Follow back on, or changing the filter, jumps to the tail even if
-    // the rider had scrolled away. A plain scroll (not animateScrollToItem):
-    // animating on every publish kept a frame-sized coroutine running
-    // continuously during capture and made the list fight the rider's scroll.
-    // minLevel is a key because a filter change replaces the whole list; the
-    // near-bottom check below would otherwise see the old layout and refuse.
     LaunchedEffect(autoScroll, minLevel) {
         if (autoScroll && visible.isNotEmpty()) {
             listState.scrollToItem(visible.lastIndex)
         }
     }
 
-    // Keyed on the tail record, not visible.size: snapshot() caps the list at
-    // 500, so once full the size never changes and Follow silently stops.
-    // Only follow when the rider is already at the bottom; otherwise a record
-    // arriving while they read an older line yanks the list away from them.
     val tailId = visible.lastOrNull()?.id
     LaunchedEffect(tailId) {
         if (!autoScroll || tailId == null || visible.isEmpty()) return@LaunchedEffect
         val lastIndex = visible.lastIndex
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-        if (lastVisible == null || lastIndex - lastVisible <= 5) {
+        if (lastVisible == null || lastIndex - lastVisible <= FOLLOW_BOTTOM_SLOP) {
             listState.scrollToItem(lastIndex)
         }
     }
 
     Column(modifier.fillMaxSize()) {
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                LogSummary(shown = visible.size, minLevel = minLevel)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR).forEach { lvl ->
-                        FilterChip(
-                            selected = minLevel == lvl,
-                            onClick = { minLevel = lvl },
-                            label = { Text(lvl.name, fontSize = 11.sp) },
-                        )
-                    }
+        LiveLogControlsCard(
+            shownCount = visible.size,
+            minLevel = minLevel,
+            autoScroll = autoScroll,
+            onSelectLevel = { minLevel = it },
+            onToggleFollow = { autoScroll = !autoScroll },
+            onClear = { Log.clear() },
+            onExport = {
+                if (!Log.hasLogFile()) {
+                    Toast.makeText(ctx, "No log file yet", Toast.LENGTH_SHORT).show()
+                } else {
+                    exportLauncher.launch(Log.exportFileName("txt"))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { autoScroll = !autoScroll }) {
-                        Text(if (autoScroll) "Follow: on" else "Follow: off")
-                    }
-                    TextButton(onClick = { Log.clear() }) { Text("Clear") }
-                    OutlinedButton(onClick = {
-                        if (!Log.hasLogFile()) {
-                            Toast.makeText(ctx, "No log file yet", Toast.LENGTH_SHORT).show()
-                        } else {
-                            exportLauncher.launch(Log.exportFileName("txt"))
-                        }
-                    }) { Text("Export…") }
-                }
-            }
-        }
-
+            },
+        )
         HorizontalDivider()
-
         if (visible.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Article, contentDescription = null)
-                Text(
-                    "No records yet. Connect to a scooter, or check the filter level.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            EmptyLiveLogPlaceholder()
         } else {
             LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                // Ids are monotonic and survive the capped snapshot falling off
-                // the head, so rows keep their identity while frames arrive.
                 items(visible, key = { it.id }) { r -> LogRow(r) }
             }
         }
+    }
+}
+
+@Composable
+private fun rememberLiveLogExportLauncher() = LocalContext.current.let { ctx ->
+    val scope = rememberCoroutineScope()
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openOutputStream(uri)?.use { Log.exportTo(it) } ?: false
+                }.getOrDefault(false)
+            }
+            Toast.makeText(ctx, if (ok) "Log saved" else "Export failed", Toast.LENGTH_SHORT).show()
+            if (ok) Log.i(TAG, "exported logs") else Log.w(TAG, "log export failed")
+        }
+    }
+}
+
+@Suppress("LongParameterList") // stateless live-log toolbar card forwarding filter and action callbacks
+@Composable
+private fun LiveLogControlsCard(
+    shownCount: Int,
+    minLevel: Level,
+    autoScroll: Boolean,
+    onSelectLevel: (Level) -> Unit,
+    onToggleFollow: () -> Unit,
+    onClear: () -> Unit,
+    onExport: () -> Unit,
+) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            LogSummary(shown = shownCount, minLevel = minLevel)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR).forEach { lvl ->
+                    FilterChip(
+                        selected = minLevel == lvl,
+                        onClick = { onSelectLevel(lvl) },
+                        label = { Text(lvl.name, fontSize = FILTER_LEVEL_FONT_SIZE) },
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onToggleFollow) {
+                    Text(if (autoScroll) "Follow: on" else "Follow: off")
+                }
+                TextButton(onClick = onClear) { Text("Clear") }
+                OutlinedButton(onClick = onExport) { Text("Export…") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyLiveLogPlaceholder() {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.Article, contentDescription = null)
+        Text(
+            "No records yet. Connect to a scooter, or check the filter level.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
