@@ -26,6 +26,22 @@ enum class CaptureState {
     val inProgress: Boolean get() = this == PREPARING || this == RECORDING || this == FINALIZING
 }
 
+/** Whether a trip was started as a continuous video recording or a telemetry-only trip log. */
+enum class TripCaptureMode(val id: String, val label: String) {
+    RECORD_VIDEO("record_video", "Record trip"),
+    LOG_ONLY("log_only", "Log trip"),
+    ;
+
+    companion object {
+        fun fromIdOrName(raw: String?): TripCaptureMode {
+            val token = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.id.equals(token, ignoreCase = true) || it.name.equals(token, ignoreCase = true)
+            } ?: RECORD_VIDEO
+        }
+    }
+}
+
 /** The saved clip's geometry, read from the file after finalization. */
 data class VideoInfo(
     val width: Int,
@@ -67,6 +83,9 @@ data class TripManifest(
     val createdWallMs: Long,
     val state: CaptureState,
     val audioRequested: Boolean,
+    val mode: TripCaptureMode = TripCaptureMode.RECORD_VIDEO,
+    /** Total logged duration in microseconds for [TripCaptureMode.LOG_ONLY] trips without `original.mp4`. */
+    val durationUs: Long? = null,
     val requestedQuality: String? = null,
     val requestedFps: Int? = null,
     val anchors: SyncAnchors = SyncAnchors(),
@@ -96,6 +115,8 @@ internal object TripManifestCodec {
         .put("createdWallMs", m.createdWallMs)
         .put("state", m.state.name)
         .put("audioRequested", m.audioRequested)
+        .put("mode", m.mode.id)
+        .putOpt("durationUs", m.durationUs)
         .putOpt("requestedQuality", m.requestedQuality)
         .putOpt("requestedFps", m.requestedFps)
         .put("anchors", encode(m.anchors))
@@ -116,6 +137,8 @@ internal object TripManifestCodec {
             createdWallMs = o.getLong("createdWallMs"),
             state = CaptureState.valueOf(o.getString("state")),
             audioRequested = o.getBoolean("audioRequested"),
+            mode = TripCaptureMode.fromIdOrName(o.optStringOrNull("mode")),
+            durationUs = o.optLongOrNull("durationUs"),
             requestedQuality = o.optStringOrNull("requestedQuality"),
             requestedFps = o.optIntOrNull("requestedFps"),
             anchors = o.optJSONObject("anchors")?.let(::decodeAnchors) ?: SyncAnchors(),
@@ -189,6 +212,8 @@ class TripFiles(val dir: File) {
     val video: File get() = File(dir, "original.mp4")
     val telemetry: File get() = File(dir, "telemetry.jsonl")
     val hud: File get() = File(dir, "hud.json")
+    val summary: File get() = File(dir, "summary.json")
+    val mediaDir: File get() = File(dir, "media")
     val exportJob: File get() = File(dir, "export.json")
     val id: String get() = dir.name
 }

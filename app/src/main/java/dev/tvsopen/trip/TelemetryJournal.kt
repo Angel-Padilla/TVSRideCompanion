@@ -83,6 +83,12 @@ data class GpsRecord(
     val accuracyM: Float? = null,
 ) : JournalRecord
 
+/** One phone barometer pressure reading in hPa stamped on the monotonic clock. */
+data class BaroRecord(
+    override val tUs: Long,
+    val pressureHpa: Float,
+) : JournalRecord
+
 /** Written on a clean stop. A journal without one was interrupted. */
 data class EndRecord(override val tUs: Long) : JournalRecord
 
@@ -118,6 +124,7 @@ internal object JournalCodec {
             is LinkRecord -> o.put(TYPE, "link").put("connected", record.connected)
             is GapRecord -> o.put(TYPE, "gap").put("dropped", record.dropped)
             is GpsRecord -> encodeGpsRecord(o, record)
+            is BaroRecord -> o.put(TYPE, "baro").put("hpa", record.pressureHpa.toDouble())
             is EndRecord -> o.put(TYPE, "end")
         }
         return o.toString()
@@ -150,17 +157,17 @@ internal object JournalCodec {
     fun decodeRecord(line: String): JournalRecord? {
         val o = parse(line) ?: return null
         val t = o.optLong(T, -1)
-        return when {
-            t < 0 -> null
-            o.optString(TYPE) == "frame" -> unhex(o.optString("hex"))
-                ?.takeIf { it.size == FRAME_SIZE && (it[1].toInt() and BYTE_MASK) == o.optInt("id", -1) }
-                ?.let { FrameRecord(t, it) }
-            o.optString(TYPE) == "link" && o.has("connected") -> LinkRecord(t, o.getBoolean("connected"))
-            o.optString(TYPE) == "gap" -> GapRecord(t, o.optInt("dropped"))
-            o.optString(TYPE) == "gps" && o.has("lat") && o.has("lon") -> decodeGpsRecord(t, o)
-            o.optString(TYPE) == "end" -> EndRecord(t)
-            else -> null
-        }
+        return if (t < 0) null else decodeTypedRecord(o.optString(TYPE), t, o)
+    }
+
+    private fun decodeTypedRecord(type: String, t: Long, o: JSONObject): JournalRecord? = when (type) {
+        "frame" -> decodeJournalFrameRecord(t, o)
+        "link" -> if (o.has("connected")) LinkRecord(t, o.getBoolean("connected")) else null
+        "gap" -> GapRecord(t, o.optInt("dropped"))
+        "gps" -> if (o.has("lat") && o.has("lon")) decodeGpsRecord(t, o) else null
+        "baro" -> decodeJournalBaroRecord(t, o)
+        "end" -> EndRecord(t)
+        else -> null
     }
 
     private fun decodeGpsRecord(t: Long, o: JSONObject): GpsRecord? = runCatching {
@@ -181,7 +188,7 @@ internal object JournalCodec {
         }
     }.getOrNull()
 
-    private fun optFiniteFloat(o: JSONObject, key: String): Float? =
+    internal fun optFiniteFloat(o: JSONObject, key: String): Float? =
         if (o.has(key) && !o.isNull(key)) o.getDouble(key).toFloat().takeIf(Float::isFinite) else null
 
     private fun optFiniteDouble(o: JSONObject, key: String): Double? =
@@ -189,6 +196,18 @@ internal object JournalCodec {
 
     private fun parse(line: String): JSONObject? = runCatching { JSONObject(line) }.getOrNull()
 }
+
+private fun decodeJournalFrameRecord(t: Long, o: JSONObject): FrameRecord? =
+    unhex(o.optString("hex"))
+        ?.takeIf { it.size == FRAME_SIZE && (it[1].toInt() and BYTE_MASK) == o.optInt("id", -1) }
+        ?.let { FrameRecord(t, it) }
+
+private fun decodeJournalBaroRecord(t: Long, o: JSONObject): BaroRecord? =
+    if (o.has("hpa")) {
+        JournalCodec.optFiniteFloat(o, "hpa")?.takeIf(BaroAltitudeFuser::isPlausiblePressure)?.let { BaroRecord(t, it) }
+    } else {
+        null
+    }
 
 /**
  * Appends journal lines to [out]. Not thread-safe: one writer coroutine owns it

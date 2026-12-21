@@ -43,17 +43,54 @@ enum class TripFrameRate(
     }
 }
 
-/** Rider-selected video quality and target frame rate. */
+/** Direction a hardware camera lens faces on the device. */
+enum class TripLensFacing {
+    BACK,
+    FRONT,
+    EXTERNAL,
+}
+
+/** Optical field-of-view classification of a hardware lens (no digital zoom). */
+enum class TripLensCategory(val baseLabel: String) {
+    ULTRAWIDE("Ultrawide"),
+    WIDE("Wide"),
+    TELEPHOTO("Telephoto"),
+    FRONT("Front"),
+    EXTERNAL("External"),
+}
+
+/**
+ * One selectable hardware camera lens discovered on the device.
+ *
+ * Each lens binds directly to either a standalone logical camera
+ * ([physicalCameraId] == null) or a specific physical sub-camera of a logical
+ * multi-camera ([physicalCameraId] != null), never via digital zoom or
+ * zoom-ratio lens switching.
+ */
+@Suppress("LongParameterList") // immutable hardware lens descriptor shared by prober, settings, and UI
+data class TripCameraLens(
+    val id: String,
+    val logicalCameraId: String,
+    val physicalCameraId: String? = null,
+    val facing: TripLensFacing = TripLensFacing.BACK,
+    val category: TripLensCategory = TripLensCategory.WIDE,
+    val label: String = category.baseLabel,
+    val focalLength35mm: Int? = null,
+    val isDefaultBack: Boolean = false,
+)
+
+/** Rider-selected video quality, target frame rate, and hardware lens. */
 data class TripVideoSettings(
     val quality: TripVideoQuality = TripVideoQuality.DEFAULT,
     val frameRate: TripFrameRate = TripFrameRate.DEFAULT,
+    val lensId: String? = null,
 ) {
     val summaryLabel: String
         get() = "${quality.shortLabel} · ${frameRate.label}"
 }
 
 /**
- * Video qualities and target frame rates supported by the device's rear camera.
+ * Video qualities, target frame rates, and hardware lenses supported by the device.
  *
  * Before CameraX finishes probing hardware ([probed] == false), the defaults
  * remain selectable; once probed, unsupported tiers are disabled and any saved
@@ -62,8 +99,18 @@ data class TripVideoSettings(
 data class SupportedVideoCapabilities(
     val qualities: Set<TripVideoQuality> = TripVideoQuality.entries.toSet(),
     val frameRates: Set<TripFrameRate> = TripFrameRate.entries.toSet(),
+    val lenses: List<TripCameraLens> = emptyList(),
     val probed: Boolean = false,
 ) {
+    /** Resolve [lensId] against [lenses], defaulting to the primary rear Wide lens. */
+    fun activeLens(lensId: String?): TripCameraLens? {
+        if (lenses.isEmpty()) return null
+        return lenses.firstOrNull { it.id == lensId }
+            ?: lenses.firstOrNull { it.isDefaultBack }
+            ?: lenses.firstOrNull { it.facing == TripLensFacing.BACK }
+            ?: lenses.first()
+    }
+
     fun resolve(desired: TripVideoSettings): TripVideoSettings {
         val resolvedQuality = when {
             desired.quality in qualities -> desired.quality
@@ -75,13 +122,23 @@ data class SupportedVideoCapabilities(
             TripFrameRate.DEFAULT in frameRates -> TripFrameRate.DEFAULT
             else -> TripFrameRate.entries.firstOrNull { it in frameRates } ?: TripFrameRate.DEFAULT
         }
-        return TripVideoSettings(quality = resolvedQuality, frameRate = resolvedFps)
+        val resolvedLensId = if (lenses.isEmpty()) {
+            desired.lensId
+        } else {
+            activeLens(desired.lensId)?.id
+        }
+        return TripVideoSettings(
+            quality = resolvedQuality,
+            frameRate = resolvedFps,
+            lensId = resolvedLensId,
+        )
     }
 
     companion object {
         fun fromCamera(
             supportedQualities: Set<TripVideoQuality>,
             aeFpsRanges: Collection<IntRange>,
+            lenses: List<TripCameraLens> = emptyList(),
         ): SupportedVideoCapabilities {
             val qualities = supportedQualities.ifEmpty { setOf(TripVideoQuality.DEFAULT) }
             val rates = TripFrameRate.entries
@@ -96,6 +153,7 @@ data class SupportedVideoCapabilities(
             return SupportedVideoCapabilities(
                 qualities = qualities,
                 frameRates = rates,
+                lenses = lenses,
                 probed = true,
             )
         }

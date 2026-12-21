@@ -52,6 +52,8 @@ data class RecordingSummary(
     val familyCounts: Map<Int, Int> = emptyMap(),
     /** Phone GNSS fixes written to the journal. */
     val gpsFixesWritten: Int = 0,
+    /** Phone barometer pressure samples written to the journal. */
+    val baroSamplesWritten: Int = 0,
 )
 
 /**
@@ -78,7 +80,9 @@ class TelemetryRecorder(
     // Guarded by lock.
     private var queuedFrames = 0
     private var queuedGpsFixes = 0
+    private var queuedBaroSamples = 0
     private var lastGpsSpeedKmh: Double? = null
+    private var lastPressureHpa: Float? = null
     private val queuedFamilies = LinkedHashMap<Int, Int>()
     private var pendingDrops = 0
     private var totalDrops = 0
@@ -92,6 +96,12 @@ class TelemetryRecorder(
 
     /** Most recent sanitized GPS speed in km/h seen during this recording, or null. */
     val liveGpsSpeedKmh: Double? get() = synchronized(lock) { lastGpsSpeedKmh }
+
+    /** Phone barometer samples queued so far during this recording. */
+    val liveBaroSamplesQueued: Int get() = synchronized(lock) { queuedBaroSamples }
+
+    /** Most recent barometer pressure in hPa seen during this recording, or null. */
+    val livePressureHpa: Float? get() = synchronized(lock) { lastPressureHpa }
 
     /** Frames dropped to buffer overflow so far during this recording. */
     val liveFramesDropped: Int get() = synchronized(lock) { totalDrops }
@@ -107,6 +117,8 @@ class TelemetryRecorder(
     @Volatile private var framesWritten = 0
 
     @Volatile private var gpsFixesWritten = 0
+
+    @Volatile private var baroSamplesWritten = 0
 
     @Volatile private var writtenFamilies: Map<Int, Int> = emptyMap()
 
@@ -142,6 +154,13 @@ class TelemetryRecorder(
         )
     }
 
+    /** Record one phone barometer pressure sample stamped on the monotonic clock. */
+    fun onBaroSample(monoNanos: Long, pressureHpa: Float) {
+        if (!BaroAltitudeFuser.isPlausiblePressure(pressureHpa)) return
+        val tUs = offsetUs(monoNanos) ?: return
+        offer(BaroRecord(tUs = tUs, pressureHpa = pressureHpa))
+    }
+
     /** Stop accepting records, write what is buffered and the end marker, and close. */
     suspend fun stop(endNanos: Long): RecordingSummary {
         val drops = synchronized(lock) {
@@ -160,6 +179,7 @@ class TelemetryRecorder(
             error = error,
             familyCounts = writtenFamilies,
             gpsFixesWritten = gpsFixesWritten,
+            baroSamplesWritten = baroSamplesWritten,
         )
     }
 
@@ -180,6 +200,9 @@ class TelemetryRecorder(
         } else if (record is GpsRecord) {
             queuedGpsFixes++
             lastGpsSpeedKmh = record.speedMps?.let { it.toDouble() * GpsSpeedResolver.MPS_TO_KMH }
+        } else if (record is BaroRecord) {
+            queuedBaroSamples++
+            lastPressureHpa = record.pressureHpa
         }
     }
 
@@ -210,14 +233,17 @@ class TelemetryRecorder(
     }
 
     private fun noteWritten(record: JournalRecord, families: MutableMap<Int, Int>) {
-        if (record is GpsRecord) {
-            gpsFixesWritten++
-        } else if (record is FrameRecord) {
-            framesWritten++
-            val id = record.dataIdOrNull()
-            if (id != null) {
-                families[id] = (families[id] ?: 0) + 1
+        when (record) {
+            is GpsRecord -> gpsFixesWritten++
+            is BaroRecord -> baroSamplesWritten++
+            is FrameRecord -> {
+                framesWritten++
+                val id = record.dataIdOrNull()
+                if (id != null) {
+                    families[id] = (families[id] ?: 0) + 1
+                }
             }
+            else -> Unit
         }
     }
 

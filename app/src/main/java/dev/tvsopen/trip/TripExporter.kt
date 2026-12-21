@@ -142,6 +142,7 @@ internal class HudBitmapOverlay(
  * (`MediaStore` on Android 10+, user-selected document `Uri` on Android 8–9)
  * only upon completion. Never mutates `original.mp4`.
  */
+@Suppress("TooManyFunctions") // cohesive Media3 HUD video export and share-file preparation pipeline
 object TripExporter {
     private const val TAG = "TripExport"
     private const val BUFFER_BYTES = 64 * 1024
@@ -209,6 +210,43 @@ object TripExporter {
             )
             persistAndNotify(request.files, failed, onUpdate)
             failed
+        }
+    }
+
+    /** Prepare a shareable MP4 (`ORIGINAL` or `WITH_HUD`) directly at [destFile] for `FileProvider` sharing. */
+    @OptIn(UnstableApi::class)
+    suspend fun renderToShareFile(
+        context: Context,
+        request: TripExportRequest,
+        mode: ExportMode,
+        destFile: File,
+        onProgress: (Int) -> Unit = {},
+    ) = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val source = request.files.video
+        if (!source.isFile || source.length() == 0L) throw IOException("Original video is missing")
+        if (mode == ExportMode.ORIGINAL) {
+            destFile.outputStream().use { out ->
+                source.inputStream().use { input ->
+                    copyWithProgress(input, out, source.length(), onProgress) { ensureActive() }
+                }
+            }
+        } else {
+            if (!ExportJobStore.hasExportSpace(request.files)) {
+                throw IOException("Not enough free storage to prepare HUD video for sharing")
+            }
+            val tileStore = OsmTileStore.shared(app)
+            val neededTiles = request.timeline?.gpsTrack?.collectRequiredOsmTiles(request.layoutSnapshot).orEmpty()
+            if (neededTiles.isNotEmpty()) {
+                tileStore.prefetch(neededTiles)
+            }
+            val overlay = HudBitmapOverlay(
+                request = request,
+                layout = request.layoutSnapshot,
+                tileStore = tileStore,
+                designPackStore = HudDesignPackStore.shared(app),
+            )
+            runTransformer(app, source, destFile, overlay, onProgress)
         }
     }
 

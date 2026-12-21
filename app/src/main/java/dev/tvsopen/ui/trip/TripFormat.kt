@@ -10,6 +10,7 @@ import dev.tvsopen.trip.GpsRecord
 import dev.tvsopen.trip.Journal
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripCaptureController
+import dev.tvsopen.trip.TripCaptureMode
 import dev.tvsopen.trip.TripManifest
 import dev.tvsopen.trip.TripVideoQuality
 import java.util.Locale
@@ -85,13 +86,21 @@ internal object TripFormat {
 
     /** Metadata summary line for a saved recording row. */
     fun recordingMeta(manifest: TripManifest, sizeBytes: Long): String {
-        val dimensions = manifest.video?.let { "${it.width}×${it.height}" }
-            ?: manifest.requestedQuality?.let { TripVideoQuality.fromId(it).shortLabel }
-        val fpsLabel = manifest.requestedFps?.let { "$it fps" }
+        val isLogOnly = manifest.mode == TripCaptureMode.LOG_ONLY && manifest.video == null
+        val modeTag = "Trip log".takeIf { isLogOnly }
+        val durText = durationUs(manifest.video?.durationUs ?: manifest.durationUs)
+        val dimensions = if (isLogOnly) {
+            null
+        } else {
+            manifest.video?.let { "${it.width}×${it.height}" }
+                ?: manifest.requestedQuality?.let { TripVideoQuality.fromId(it).shortLabel }
+        }
+        val fpsLabel = manifest.requestedFps?.takeIf { !isLogOnly }?.let { "$it fps" }
         val framesLabel = manifest.telemetryFrames?.let { "$it frames" }
         return listOfNotNull(
             state(manifest.state),
-            durationUs(manifest.video?.durationUs),
+            modeTag,
+            durText,
             dimensions,
             fpsLabel,
             framesLabel,

@@ -313,6 +313,33 @@ class RidePrefs private constructor(private val ctx: Context) {
 
     val tripFrameRateFlow: StateFlow<Int> = _tripFrameRate.asStateFlow()
 
+    private val _tripCameraLensId = MutableStateFlow(sp.getString(KEY_TRIP_CAMERA_LENS, null))
+
+    /** Selected hardware camera lens ID for Trip Record (`null` uses the primary rear Wide lens). */
+    var tripCameraLensId: String?
+        get() = _tripCameraLensId.value
+        set(value) {
+            _tripCameraLensId.value = value
+            sp.edit().apply {
+                if (value == null) remove(KEY_TRIP_CAMERA_LENS) else putString(KEY_TRIP_CAMERA_LENS, value)
+            }.apply()
+        }
+
+    val tripCameraLensIdFlow: StateFlow<String?> = _tripCameraLensId.asStateFlow()
+
+    private val _tripCaptureMode =
+        MutableStateFlow(sp.getString(KEY_TRIP_CAPTURE_MODE, DEFAULT_TRIP_CAPTURE_MODE) ?: DEFAULT_TRIP_CAPTURE_MODE)
+
+    /** Selected trip mode (`record_video` vs `log_only`). */
+    var tripCaptureMode: String
+        get() = _tripCaptureMode.value
+        set(value) {
+            _tripCaptureMode.value = value
+            sp.edit().putString(KEY_TRIP_CAPTURE_MODE, value).apply()
+        }
+
+    val tripCaptureModeFlow: StateFlow<String> = _tripCaptureMode.asStateFlow()
+
     companion object {
         private const val NAME = "tvsride"
         private const val KEY_RIDE_MODE = "ride_mode"
@@ -342,8 +369,11 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_PARKED_LABEL = "parked_label"
         private const val KEY_TRIP_VIDEO_QUALITY = "trip_video_quality"
         private const val KEY_TRIP_FRAME_RATE = "trip_frame_rate"
+        private const val KEY_TRIP_CAMERA_LENS = "trip_camera_lens"
+        private const val KEY_TRIP_CAPTURE_MODE = "trip_capture_mode"
         private const val DEFAULT_TRIP_QUALITY = "1080p"
         private const val DEFAULT_TRIP_FPS = 30
+        private const val DEFAULT_TRIP_CAPTURE_MODE = "record_video"
         private const val KEY_SELECTED_MODEL_PREFIX = "selected_model_"
 
         private fun modelKey(address: String) = "$KEY_SELECTED_MODEL_PREFIX$address"

@@ -88,6 +88,7 @@ import dev.tvsopen.trip.SupportedVideoCapabilities
 import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripCaptureController
 import dev.tvsopen.trip.TripCaptureController.Phase
+import dev.tvsopen.trip.TripCaptureMode
 import dev.tvsopen.trip.TripEntry
 import dev.tvsopen.trip.TripFrameRate
 import dev.tvsopen.trip.TripVideoQuality
@@ -116,6 +117,7 @@ fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
     val controller = remember(ctx) { TripCaptureController.get(ctx) }
     val state by controller.state.collectAsStateWithLifecycle()
     val videoSettings by controller.videoSettings.collectAsStateWithLifecycle()
+    val captureMode by controller.captureMode.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(TripPage.CAPTURE) }
     var screenOff by rememberSaveable { mutableStateOf(false) }
     var reviewTripId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,9 +149,10 @@ fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
     HoldOrientationAndScreen(busy)
 
     if (screenOff && state.phase == Phase.RECORDING) {
+        val summaryText = if (state.mode == TripCaptureMode.LOG_ONLY) "Trip log" else videoSettings.summaryLabel
         BlackoutSaverOverlay(
             recordedNanos = state.recordedNanos,
-            qualitySummary = videoSettings.summaryLabel,
+            qualitySummary = summaryText,
             onWake = { screenOff = false },
         )
         return
@@ -162,6 +165,7 @@ fun TripRecordScreen(vehicleModel: VehicleModel, onClose: () -> Unit) {
         TripPage.CAPTURE -> CapturePane(
             controller = controller,
             state = state,
+            captureMode = captureMode,
             videoSettings = videoSettings,
             vehicleModel = vehicleModel,
             onBack = onClose,
@@ -211,10 +215,12 @@ private fun TripTopBar(
     }
 }
 
+@Suppress("LongParameterList") // capture screen container binding controller flows and navigation callbacks
 @Composable
 private fun CapturePane(
     controller: TripCaptureController,
     state: TripCaptureController.State,
+    captureMode: TripCaptureMode,
     videoSettings: TripVideoSettings,
     vehicleModel: VehicleModel,
     onBack: () -> Unit,
@@ -231,8 +237,10 @@ private fun CapturePane(
         cameraGranted = it
         cameraAsked = true
     }
-    LaunchedEffect(Unit) {
-        if (!cameraGranted && !cameraAsked) cameraLauncher.launch(Manifest.permission.CAMERA)
+    LaunchedEffect(captureMode) {
+        if (captureMode == TripCaptureMode.RECORD_VIDEO && !cameraGranted && !cameraAsked) {
+            cameraLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     var micOn by rememberSaveable { mutableStateOf(false) }
@@ -257,14 +265,25 @@ private fun CapturePane(
         PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
     }
 
+    val activeMode = if (busy) state.mode else captureMode
+    val displayRotation = previewView.display?.rotation ?: Surface.ROTATION_0
+
     Box(modifier.fillMaxSize()) {
-        CameraBackdrop(
-            controller = controller,
-            previewView = previewView,
-            cameraGranted = cameraGranted,
-            cameraAsked = cameraAsked,
-            onAskCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
-        )
+        if (activeMode == TripCaptureMode.LOG_ONLY) {
+            TripLogBackdrop(
+                state = state,
+                telemetry = telemetry,
+                gpsEnabled = gpsOn,
+            )
+        } else {
+            CameraBackdrop(
+                controller = controller,
+                previewView = previewView,
+                cameraGranted = cameraGranted,
+                cameraAsked = cameraAsked,
+                onAskCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+            )
+        }
         CaptureTopBar(
             state = state,
             diag = diag,
@@ -277,7 +296,12 @@ private fun CapturePane(
         )
         CaptureBottomControls(
             state = state,
+            mode = activeMode,
             cameraGranted = cameraGranted,
+            onSelectMode = controller::setCaptureMode,
+            onAskCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+            onSnapMidLogPhoto = { controller.snapMidLogPhoto(displayRotation) },
+            onToggleMidLogClip = { controller.toggleMidLogClip(micOn, displayRotation) },
             onScreenOff = onScreenOff,
             onOpenReview = onOpenReview,
             onToggleRecord = {
@@ -288,58 +312,96 @@ private fun CapturePane(
                         model = vehicleModel,
                         audio = micOn,
                         vehicleConnected = connected,
-                        rotation = previewView.display?.rotation ?: Surface.ROTATION_0,
+                        rotation = displayRotation,
                         gps = gpsOn,
                     )
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        CaptureSettingsDrawer(
+        CaptureSettingsSheet(
             open = settingsOpen,
+            busy = busy,
+            ctx = ctx,
+            controller = controller,
+            state = state,
+            videoSettings = videoSettings,
+            capabilities = capabilities,
+            vehicleModel = vehicleModel,
+            connection = connection,
+            diag = diag,
+            telemetry = telemetry,
+            nowMs = nowMs,
+            roninKeepalive = roninKeepalive,
+            micOn = micOn,
+            gpsOn = gpsOn,
+            onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            onSetMic = { micOn = it },
+            onRequestGps = { gpsLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION) },
+            onSetGps = { gpsOn = it },
             onDismiss = { settingsOpen = false },
-        ) {
-            VideoSettingsSection(
-                settings = videoSettings,
-                capabilities = capabilities,
-                onSelectQuality = controller::setQuality,
-                onSelectFrameRate = controller::setFrameRate,
-                enabled = !busy,
-            )
-            MicrophoneRow(on = micOn, enabled = !busy) { want ->
-                if (want && !ctx.granted(Manifest.permission.RECORD_AUDIO)) {
-                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    micOn = want
-                }
-            }
-            GpsTelemetryRow(on = gpsOn, enabled = !busy, state = state) { want ->
-                val hasLoc = ctx.granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
-                    ctx.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
-                if (want && !hasLoc) {
-                    gpsLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                } else {
-                    gpsOn = want
-                }
-            }
-            if (busy) {
-                Text(
-                    "Continues recording if you switch to Maps, leave this screen, or turn screen off.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TelemetryHealthCard(
-                vehicleModel = vehicleModel,
-                connection = connection,
-                diag = diag,
-                telemetry = telemetry,
-                captureState = state,
-                nowMs = nowMs,
-                roninKeepalive = roninKeepalive,
-                onRoninKeepaliveChange = controller::setRoninKeepalive,
+        )
+    }
+}
+
+@Suppress("LongParameterList") // settings drawer container forwarding capture preferences and health state
+@Composable
+private fun CaptureSettingsSheet(
+    open: Boolean,
+    busy: Boolean,
+    ctx: Context,
+    controller: TripCaptureController,
+    state: TripCaptureController.State,
+    videoSettings: TripVideoSettings,
+    capabilities: SupportedVideoCapabilities,
+    vehicleModel: VehicleModel,
+    connection: dev.tvsopen.session.ConnectionSnapshot,
+    diag: LinkDiagnosticsSnapshot,
+    telemetry: Telemetry,
+    nowMs: Long,
+    roninKeepalive: Boolean,
+    micOn: Boolean,
+    gpsOn: Boolean,
+    onRequestMic: () -> Unit,
+    onSetMic: (Boolean) -> Unit,
+    onRequestGps: () -> Unit,
+    onSetGps: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CaptureSettingsDrawer(open = open, onDismiss = onDismiss) {
+        VideoSettingsSection(
+            settings = videoSettings,
+            capabilities = capabilities,
+            onSelectQuality = controller::setQuality,
+            onSelectFrameRate = controller::setFrameRate,
+            onSelectLens = controller::setLens,
+            enabled = !busy,
+        )
+        MicrophoneRow(on = micOn, enabled = !busy) { want ->
+            if (want && !ctx.granted(Manifest.permission.RECORD_AUDIO)) onRequestMic() else onSetMic(want)
+        }
+        GpsTelemetryRow(on = gpsOn, enabled = !busy, state = state) { want ->
+            val hasLoc = ctx.granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                ctx.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (want && !hasLoc) onRequestGps() else onSetGps(want)
+        }
+        if (busy) {
+            Text(
+                "Continues recording if you switch to Maps, leave this screen, or turn screen off.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        TelemetryHealthCard(
+            vehicleModel = vehicleModel,
+            connection = connection,
+            diag = diag,
+            telemetry = telemetry,
+            captureState = state,
+            nowMs = nowMs,
+            roninKeepalive = roninKeepalive,
+            onRoninKeepaliveChange = controller::setRoninKeepalive,
+        )
     }
 }
 
@@ -479,10 +541,16 @@ private fun TelemetryStatusPill(
     }
 }
 
+@Suppress("LongParameterList") // bottom capture HUD hosting mode chips, mid-log actions, and start/stop button
 @Composable
 private fun CaptureBottomControls(
     state: TripCaptureController.State,
+    mode: TripCaptureMode,
     cameraGranted: Boolean,
+    onSelectMode: (TripCaptureMode) -> Unit,
+    onAskCamera: () -> Unit,
+    onSnapMidLogPhoto: () -> Unit,
+    onToggleMidLogClip: () -> Unit,
     onScreenOff: () -> Unit,
     onOpenReview: (String) -> Unit,
     onToggleRecord: () -> Unit,
@@ -495,6 +563,14 @@ private fun CaptureBottomControls(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (!busy) {
+            CaptureModeSelectorRow(
+                mode = mode,
+                enabled = true,
+                onSelectMode = onSelectMode,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
         state.error?.let { err ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -509,8 +585,18 @@ private fun CaptureBottomControls(
         state.last?.takeIf { !busy }?.let { lastResult ->
             LastTrip(lastResult, onReview = { onOpenReview(lastResult.tripId) })
         }
+        if (state.phase == Phase.RECORDING && mode == TripCaptureMode.LOG_ONLY) {
+            MidLogMediaActionRow(
+                clipRecording = state.midLogClipRecording,
+                cameraGranted = cameraGranted,
+                onAskCamera = onAskCamera,
+                onSnapPhoto = onSnapMidLogPhoto,
+                onToggleShortClip = onToggleMidLogClip,
+            )
+        }
         CaptureActionRow(
             phase = state.phase,
+            mode = mode,
             cameraGranted = cameraGranted,
             onScreenOff = onScreenOff,
             onToggleRecord = onToggleRecord,
@@ -518,6 +604,9 @@ private fun CaptureBottomControls(
     }
 }
 
+internal const val CAPTURE_LENS_CHIP_PREFIX = "capture_lens_"
+
+@Suppress("LongParameterList") // stateless camera capture options section for lens, quality, and frame rate
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VideoSettingsSection(
@@ -525,9 +614,34 @@ internal fun VideoSettingsSection(
     capabilities: SupportedVideoCapabilities,
     onSelectQuality: (TripVideoQuality) -> Unit,
     onSelectFrameRate: (TripFrameRate) -> Unit,
+    onSelectLens: (String) -> Unit = {},
     enabled: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (capabilities.lenses.size > 1) {
+            val activeLensId = capabilities.activeLens(settings.lensId)?.id
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Lens",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    capabilities.lenses.forEach { lens ->
+                        FilterChip(
+                            selected = lens.id == activeLensId,
+                            onClick = { onSelectLens(lens.id) },
+                            enabled = enabled,
+                            label = { Text(lens.label) },
+                            modifier = Modifier.testTag("$CAPTURE_LENS_CHIP_PREFIX${lens.id}"),
+                        )
+                    }
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "Quality",
@@ -602,10 +716,12 @@ internal fun GpsTelemetryRow(
 @Composable
 private fun CaptureActionRow(
     phase: Phase,
+    mode: TripCaptureMode,
     cameraGranted: Boolean,
     onScreenOff: () -> Unit,
     onToggleRecord: () -> Unit,
 ) {
+    val isLogOnly = mode == TripCaptureMode.LOG_ONLY
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -626,14 +742,14 @@ private fun CaptureActionRow(
         }
         Button(
             onClick = onToggleRecord,
-            enabled = cameraGranted && (phase == Phase.IDLE || phase == Phase.RECORDING),
+            enabled = (isLogOnly || cameraGranted) && (phase == Phase.IDLE || phase == Phase.RECORDING),
             modifier = Modifier.weight(1f),
         ) {
             Text(
                 when (phase) {
-                    Phase.IDLE -> "Record"
+                    Phase.IDLE -> if (isLogOnly) "Log trip" else "Record"
                     Phase.STARTING -> "Starting…"
-                    Phase.RECORDING -> "Stop"
+                    Phase.RECORDING -> if (isLogOnly) "Stop log" else "Stop"
                     Phase.FINALIZING -> "Saving…"
                 },
             )
@@ -807,7 +923,8 @@ private fun RecordingsPane(
                 )
             }
             else -> items(list, key = { it.files.id }) { entry ->
-                val reviewable = entry.manifest.video != null && entry.files.id != state.tripId
+                val reviewable = (entry.manifest.video != null || entry.manifest.mode == TripCaptureMode.LOG_ONLY) &&
+                    entry.files.id != state.tripId
                 RecordingRow(
                     entry = entry,
                     deletable = entry.files.id != state.tripId,

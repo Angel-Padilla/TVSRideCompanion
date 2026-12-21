@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -88,6 +90,9 @@ import dev.tvsopen.trip.SyncReport
 import dev.tvsopen.trip.TripDataframeExporter
 import dev.tvsopen.trip.TripExporter
 import dev.tvsopen.trip.TripReviewController
+import dev.tvsopen.trip.TripShareController
+import dev.tvsopen.trip.TripShareHelper
+import dev.tvsopen.trip.TripSummaryController
 import dev.tvsopen.trip.VideoViewport
 import dev.tvsopen.ui.theme.AppSwitch
 import dev.tvsopen.ui.theme.LocalTilePalette
@@ -134,19 +139,41 @@ internal class ReviewToolActions(
 
 private enum class PendingDocAction { ORIGINAL, WITH_HUD, RETRY }
 
+internal enum class ReviewViewMode { VIDEO_HUD, SUMMARY }
+internal const val REVIEW_VIEW_MODE_SWITCH_TAG = "review_view_mode_switch"
+
 /**
- * Full-screen Review, HUD editor, sync adjustment, and MP4 export screen for a
- * saved trip. Selecting a HUD element slides its options drawer into view;
- * clip-level tools and export controls live in a companion slide-in menu.
+ * Full-screen Review, HUD editor, Jog-Tracker Trip Summary, sync adjustment, and
+ * MP4/dataframe export screen for a saved trip.
  */
 @Composable
 fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val controller = remember(tripId) { TripReviewController(ctx, tripId) }
+    val summaryController = remember(tripId) { TripSummaryController(ctx, tripId) }
+    val shareController = remember(tripId) { TripShareController(ctx, tripId) }
     val state by controller.state.collectAsStateWithLifecycle()
+    val summaryState by summaryController.state.collectAsStateWithLifecycle()
+    val shareState by shareController.state.collectAsStateWithLifecycle()
 
-    DisposableEffect(controller) {
-        onDispose { controller.close() }
+    DisposableEffect(controller, summaryController, shareController) {
+        onDispose {
+            shareController.close()
+            summaryController.close()
+            controller.close()
+        }
+    }
+    LaunchedEffect(shareState.readyToShare) {
+        val prepared = shareState.readyToShare ?: return@LaunchedEffect
+        shareController.consumeReadyShare()
+        runCatching {
+            ctx.startActivity(TripShareHelper.buildChooserIntent(ctx, prepared))
+        }
+    }
+    LaunchedEffect(state.loading, state.files, state.timeline, state.durationUs) {
+        if (!state.loading) {
+            summaryController.bindLoadedTrip(state.files, state.manifest, state.timeline, state.durationUs)
+        }
     }
     PausePlaybackOnStop(controller)
     PollPlaybackClock(state.isPlaying, controller)
@@ -156,6 +183,8 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
     var showPresets by rememberSaveable { mutableStateOf(false) }
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
     var activeDrawer by rememberSaveable { mutableStateOf(ReviewDrawer.NONE) }
+    var preferredMode by rememberSaveable { mutableStateOf(ReviewViewMode.VIDEO_HUD) }
+    val effectiveMode = if (state.hasVideo) preferredMode else ReviewViewMode.SUMMARY
     val triggerExport = rememberExportTrigger(tripId, controller)
     val triggerDataframes = rememberDataframeExportTrigger(tripId, controller)
     val packActions = rememberDesignPackActions(
@@ -218,19 +247,43 @@ fun TripReviewScreen(tripId: String, onBack: () -> Unit) {
         designPackActions = packActions,
     )
 
-    ReviewMainContent(
-        controller = controller,
-        state = state,
-        chromeVisible = chromeVisible,
-        activeDrawer = activeDrawer,
-        onBack = onBack,
-        onChromeVisibleChange = { chromeVisible = it },
-        onActiveDrawerChange = { drawer ->
-            if (drawer != ReviewDrawer.NONE) chromeVisible = true
-            activeDrawer = drawer
-        },
-        toolActions = toolActions,
-    )
+    Box(Modifier.fillMaxSize()) {
+        ReviewMainContent(
+            controller = controller,
+            summaryController = summaryController,
+            state = state,
+            summaryState = summaryState,
+            viewMode = effectiveMode,
+            onSelectViewMode = { next ->
+                activeDrawer = ReviewDrawer.NONE
+                preferredMode = next
+            },
+            chromeVisible = chromeVisible,
+            activeDrawer = activeDrawer,
+            onBack = onBack,
+            onChromeVisibleChange = { chromeVisible = it },
+            onActiveDrawerChange = { drawer ->
+                if (drawer != ReviewDrawer.NONE) chromeVisible = true
+                activeDrawer = drawer
+            },
+            toolActions = toolActions,
+        )
+        ReviewSideDrawer(
+            open = activeDrawer == ReviewDrawer.SHARE,
+            title = "Share trip",
+            drawerTag = REVIEW_SHARE_DRAWER_TAG,
+            scrimTag = REVIEW_SHARE_SCRIM_TAG,
+            onDismiss = { activeDrawer = ReviewDrawer.NONE },
+        ) {
+            TripShareDrawerContent(
+                reviewState = state,
+                summaryState = summaryState,
+                summaryController = summaryController,
+                shareState = shareState,
+                shareController = shareController,
+            )
+        }
+    }
 
     ReviewDialogs(
         controller = controller,
@@ -297,11 +350,15 @@ private fun rememberDataframeExportTrigger(
     }
 }
 
-@Suppress("LongParameterList") // top-level review state switch delegating to full-screen stage
+@Suppress("LongParameterList") // top-level review state switch delegating to HUD editor or Jog-Tracker Summary
 @Composable
 private fun ReviewMainContent(
     controller: TripReviewController,
+    summaryController: TripSummaryController,
     state: TripReviewController.State,
+    summaryState: TripSummaryController.State,
+    viewMode: ReviewViewMode,
+    onSelectViewMode: (ReviewViewMode) -> Unit,
     chromeVisible: Boolean,
     activeDrawer: ReviewDrawer,
     onBack: () -> Unit,
@@ -320,16 +377,112 @@ private fun ReviewMainContent(
             error = state.error ?: "This clip cannot be played.",
             onBack = onBack,
         )
+        viewMode == ReviewViewMode.SUMMARY -> SummaryReviewFullScreenBody(
+            controller = controller,
+            summaryController = summaryController,
+            state = state,
+            summaryState = summaryState,
+            chromeVisible = chromeVisible,
+            activeDrawer = activeDrawer,
+            onBack = onBack,
+            onSwitchToHud = if (state.hasVideo) ({ onSelectViewMode(ReviewViewMode.VIDEO_HUD) }) else null,
+            onChromeVisibleChange = onChromeVisibleChange,
+            onActiveDrawerChange = onActiveDrawerChange,
+            onExportDataframes = toolActions.onExportDataframes,
+        )
         else -> ReviewFullScreenBody(
             controller = controller,
             state = state,
             chromeVisible = chromeVisible,
             activeDrawer = activeDrawer,
             onBack = onBack,
+            onSwitchToSummary = { onSelectViewMode(ReviewViewMode.SUMMARY) },
             onChromeVisibleChange = onChromeVisibleChange,
             onActiveDrawerChange = onActiveDrawerChange,
             toolActions = toolActions,
         )
+    }
+}
+
+@Suppress("LongParameterList") // full-screen jog-tracker summary stage plus floating top bar and media/range drawer
+@Composable
+private fun SummaryReviewFullScreenBody(
+    controller: TripReviewController,
+    summaryController: TripSummaryController,
+    state: TripReviewController.State,
+    summaryState: TripSummaryController.State,
+    chromeVisible: Boolean,
+    activeDrawer: ReviewDrawer,
+    onBack: () -> Unit,
+    onSwitchToHud: (() -> Unit)?,
+    onChromeVisibleChange: (Boolean) -> Unit,
+    onActiveDrawerChange: (ReviewDrawer) -> Unit,
+    onExportDataframes: (DataframeFormat) -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(LocalTilePalette.current.blackout)) {
+        TripSummaryStage(
+            reviewState = state,
+            summaryState = summaryState,
+            chromeVisible = chromeVisible,
+            onToggleChrome = { onChromeVisibleChange(!chromeVisible) },
+            onTogglePlay = controller::togglePlay,
+            onSeekUs = controller::seekToUs,
+            onSwapBackground = summaryController::swapStageAndInset,
+            onMoveInset = summaryController::updateInsetPosition,
+            onOpenSummaryTools = { onActiveDrawerChange(ReviewDrawer.SUMMARY_TOOLS) },
+        )
+        if (chromeVisible) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FloatingIconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(Modifier.weight(1f))
+                if (onSwitchToHud != null) {
+                    EditElementPill(
+                        label = "Video HUD",
+                        onClick = onSwitchToHud,
+                        testTag = REVIEW_VIEW_MODE_SWITCH_TAG,
+                    )
+                }
+                FloatingIconButton(onClick = summaryController::swapStageAndInset) {
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap GPS and media background")
+                }
+                FloatingIconButton(
+                    onClick = {
+                        controller.pause()
+                        onActiveDrawerChange(ReviewDrawer.SHARE)
+                    },
+                    modifier = Modifier.testTag(REVIEW_SHARE_BUTTON_TAG),
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share trip")
+                }
+                FloatingIconButton(onClick = { onActiveDrawerChange(ReviewDrawer.SUMMARY_TOOLS) }) {
+                    Icon(Icons.Filled.Tune, contentDescription = "Summary & media options")
+                }
+            }
+        }
+        ReviewSideDrawer(
+            open = activeDrawer == ReviewDrawer.SUMMARY_TOOLS,
+            title = "Summary & media",
+            drawerTag = REVIEW_SUMMARY_DRAWER_TAG,
+            scrimTag = REVIEW_SUMMARY_SCRIM_TAG,
+            onDismiss = { onActiveDrawerChange(ReviewDrawer.NONE) },
+        ) {
+            TripSummaryDrawerContent(
+                reviewState = state,
+                summaryState = summaryState,
+                summaryController = summaryController,
+                onSeekUs = controller::seekToUs,
+                onExportDataframes = onExportDataframes,
+            )
+        }
     }
 }
 
@@ -392,6 +545,7 @@ private fun ReviewFullScreenBody(
     chromeVisible: Boolean,
     activeDrawer: ReviewDrawer,
     onBack: () -> Unit,
+    onSwitchToSummary: (() -> Unit)? = null,
     onChromeVisibleChange: (Boolean) -> Unit,
     onActiveDrawerChange: (ReviewDrawer) -> Unit,
     toolActions: ReviewToolActions,
@@ -439,6 +593,11 @@ private fun ReviewFullScreenBody(
                 )
             },
             toolActions = toolActions,
+            onSwitchToSummary = onSwitchToSummary,
+            onOpenShare = {
+                controller.pause()
+                onActiveDrawerChange(ReviewDrawer.SHARE)
+            },
         )
     }
 }
@@ -461,6 +620,8 @@ internal fun ReviewInteractiveChrome(
     onActiveDrawerChange: (ReviewDrawer) -> Unit,
     elementCallbacksFor: (String) -> WidgetEditCallbacks,
     toolActions: ReviewToolActions,
+    onSwitchToSummary: (() -> Unit)? = null,
+    onOpenShare: (() -> Unit)? = null,
 ) {
     val selected = state.selectedWidget
     var cachedSelected by remember { mutableStateOf<HudWidget?>(null) }
@@ -485,6 +646,8 @@ internal fun ReviewInteractiveChrome(
                 },
                 showEditPill = selected != null && !elementDrawerOpen,
                 onBack = onBack,
+                onSwitchToSummary = onSwitchToSummary,
+                onOpenShare = onOpenShare,
                 onOpenSelectedOptions = { onActiveDrawerChange(ReviewDrawer.ELEMENT_OPTIONS) },
                 onOpenElementsList = toolActions.onOpenElementsList,
                 onOpenPicker = toolActions.onOpenPicker,
@@ -591,6 +754,8 @@ private fun ReviewTopOverlay(
     selectedTitle: String?,
     showEditPill: Boolean,
     onBack: () -> Unit,
+    onSwitchToSummary: (() -> Unit)? = null,
+    onOpenShare: (() -> Unit)? = null,
     onOpenSelectedOptions: () -> Unit,
     onOpenElementsList: () -> Unit,
     onOpenPicker: () -> Unit,
@@ -628,6 +793,13 @@ private fun ReviewTopOverlay(
                 )
             }
         }
+        if (onSwitchToSummary != null) {
+            EditElementPill(
+                label = "Summary",
+                onClick = onSwitchToSummary,
+                testTag = REVIEW_VIEW_MODE_SWITCH_TAG,
+            )
+        }
         FloatingIconButton(
             onClick = onOpenElementsList,
             modifier = Modifier.testTag(REVIEW_ELEMENTS_BUTTON_TAG),
@@ -639,6 +811,14 @@ private fun ReviewTopOverlay(
             modifier = Modifier.testTag(REVIEW_ADD_BUTTON_TAG),
         ) {
             Icon(Icons.Filled.Add, contentDescription = "Add HUD element")
+        }
+        if (onOpenShare != null) {
+            FloatingIconButton(
+                onClick = onOpenShare,
+                modifier = Modifier.testTag(REVIEW_SHARE_BUTTON_TAG),
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = "Share trip")
+            }
         }
         FloatingIconButton(
             onClick = onOpenTools,
@@ -669,13 +849,17 @@ private fun FloatingIconButton(
 }
 
 @Composable
-private fun EditElementPill(label: String, onClick: () -> Unit) {
+private fun EditElementPill(
+    label: String,
+    onClick: () -> Unit,
+    testTag: String = REVIEW_EDIT_PILL_TAG,
+) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_CHROME_ALPHA),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-        modifier = Modifier.testTag(REVIEW_EDIT_PILL_TAG),
+        modifier = Modifier.testTag(testTag),
     ) {
         Text(
             text = label,

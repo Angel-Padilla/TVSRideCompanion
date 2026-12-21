@@ -239,6 +239,13 @@ object TripDataframeExporter {
                     "{\"type\":\"gap\",\"journalTimeUs\":${record.tUs},\"dropped\":${record.dropped}}"
                 is EndRecord ->
                     "{\"type\":\"end\",\"journalTimeUs\":${record.tUs}}"
+                is BaroRecord ->
+                    String.format(
+                        Locale.ROOT,
+                        "{\"type\":\"baro\",\"journalTimeUs\":%d,\"pressureHpa\":%.2f}",
+                        record.tUs,
+                        record.pressureHpa,
+                    )
                 is FrameRecord, is GpsRecord -> null
             }
             if (line != null) {

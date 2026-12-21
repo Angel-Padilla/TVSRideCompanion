@@ -67,6 +67,9 @@ internal const val REVIEW_ADD_SCRIM_TAG = "review_add_element_scrim"
 internal const val REVIEW_PACKS_BUTTON_TAG = "review_design_packs_button"
 internal const val REVIEW_PACKS_DRAWER_TAG = "review_design_packs_drawer"
 internal const val REVIEW_PACKS_SCRIM_TAG = "review_design_packs_scrim"
+internal const val REVIEW_SHARE_BUTTON_TAG = "review_share_button"
+internal const val REVIEW_SHARE_DRAWER_TAG = "review_share_drawer"
+internal const val REVIEW_SHARE_SCRIM_TAG = "review_share_scrim"
 internal const val REVIEW_EDIT_PILL_TAG = "review_edit_element_pill"
 internal const val REVIEW_LOST_FRAME_SWITCH_TAG = "review_lost_frame_switch"
 internal const val REVIEW_SCRUBBER_TAG = "review_scrubber_bar"
@@ -79,6 +82,8 @@ internal enum class ReviewDrawer {
     ADD_ELEMENT,
     DESIGN_PACKS,
     TOOLS,
+    SUMMARY_TOOLS,
+    SHARE,
 }
 
 private const val REVIEW_DRAWER_ANIM_MS = 220

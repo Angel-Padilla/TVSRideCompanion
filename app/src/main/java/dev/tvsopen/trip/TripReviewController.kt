@@ -2,6 +2,7 @@ package dev.tvsopen.trip
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.view.TextureView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -48,6 +49,8 @@ class TripReviewController(
     private var saveJob: Job? = null
     private var exportJob: Job? = null
     private var player: ExoPlayer? = null
+    private var virtualPlayStartMonoNs: Long? = null
+    private var virtualPlayStartPosUs: Long = 0L
 
     data class State(
         val loading: Boolean = true,
@@ -73,7 +76,10 @@ class TripReviewController(
         val dataframeMessage: String? = null,
         val dataframeError: Boolean = false,
     ) {
-        val playable: Boolean get() = !loading && manifest?.video != null && error == null
+        val hasVideo: Boolean get() = !loading && manifest?.video != null && error == null
+        val playable: Boolean
+            get() = !loading && error == null &&
+                (manifest?.video != null || manifest?.mode == TripCaptureMode.LOG_ONLY || timeline != null)
         val isPortrait: Boolean get() = orientedHeight > orientedWidth
         val selectedWidget: HudWidget? get() = selectedWidgetId?.let(layout::widget)
         val exporting: Boolean get() = export?.status == ExportStatus.RUNNING
@@ -103,31 +109,71 @@ class TripReviewController(
     }
 
     fun togglePlay() {
-        val p = player ?: return
-        if (p.isPlaying) {
-            p.pause()
+        val p = player
+        if (p != null) {
+            if (p.isPlaying) {
+                p.pause()
+            } else {
+                if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+                p.play()
+            }
         } else {
-            if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
-            p.play()
+            val s = _state.value
+            if (s.isPlaying) {
+                pause()
+            } else {
+                val dur = s.durationUs.coerceAtLeast(0L)
+                val startFrom = if (dur > 0L && s.positionUs >= dur) 0L else s.positionUs
+                virtualPlayStartPosUs = startFrom
+                virtualPlayStartMonoNs = SystemClock.elapsedRealtimeNanos()
+                _state.update { it.copy(positionUs = startFrom, isPlaying = true) }
+            }
         }
     }
 
     fun pause() {
-        player?.pause()
+        val p = player
+        if (p != null) {
+            p.pause()
+        } else if (virtualPlayStartMonoNs != null || _state.value.isPlaying) {
+            syncVirtualClock()
+            virtualPlayStartMonoNs = null
+            _state.update { it.copy(isPlaying = false) }
+        }
     }
 
     fun seekToUs(targetUs: Long) {
         val clampedUs = targetUs.coerceIn(0L, _state.value.durationUs.coerceAtLeast(0L))
         _state.update { it.copy(positionUs = clampedUs) }
-        player?.seekTo(clampedUs / MICROS_PER_MILLI)
+        val p = player
+        if (p != null) {
+            p.seekTo(clampedUs / MICROS_PER_MILLI)
+        } else if (virtualPlayStartMonoNs != null) {
+            virtualPlayStartPosUs = clampedUs
+            virtualPlayStartMonoNs = SystemClock.elapsedRealtimeNanos()
+        }
     }
 
-    /** Sample the player's live media clock on VSYNC ticks during playback. */
+    /** Sample the player's live media clock (or virtual timeline clock) on VSYNC ticks during playback. */
     fun syncPlayerClock() {
-        val p = player ?: return
-        val posUs = p.currentPosition.coerceAtLeast(0L) * MICROS_PER_MILLI
-        val durUs = p.duration.takeIf { it > 0L }?.times(MICROS_PER_MILLI) ?: _state.value.durationUs
-        _state.update { it.copy(positionUs = posUs, durationUs = durUs, isPlaying = p.isPlaying) }
+        val p = player
+        if (p != null) {
+            val posUs = p.currentPosition.coerceAtLeast(0L) * MICROS_PER_MILLI
+            val durUs = p.duration.takeIf { it > 0L }?.times(MICROS_PER_MILLI) ?: _state.value.durationUs
+            _state.update { it.copy(positionUs = posUs, durationUs = durUs, isPlaying = p.isPlaying) }
+        } else {
+            syncVirtualClock()
+        }
+    }
+
+    private fun syncVirtualClock() {
+        val anchorNs = virtualPlayStartMonoNs ?: return
+        val elapsedUs = ((SystemClock.elapsedRealtimeNanos() - anchorNs) / NANOS_PER_MICRO).coerceAtLeast(0L)
+        val durUs = _state.value.durationUs.coerceAtLeast(0L)
+        val nextUs = (virtualPlayStartPosUs + elapsedUs).coerceAtMost(durUs)
+        val reachedEnd = durUs <= 0L || nextUs >= durUs
+        if (reachedEnd) virtualPlayStartMonoNs = null
+        _state.update { it.copy(positionUs = nextUs, isPlaying = !reachedEnd) }
     }
 
     fun selectWidget(id: String?) {
@@ -408,13 +454,12 @@ class TripReviewController(
         val loaded = withContext(Dispatchers.IO) { readDiskState() }
         val video = loaded?.manifest?.video
         val files = loaded?.files
+        val logDurationUs = loaded?.manifest?.durationUs ?: loaded?.timeline?.endUs
+        val isLogReviewable = loaded != null &&
+            (loaded.manifest?.mode == TripCaptureMode.LOG_ONLY || loaded.timeline != null)
         when {
             loaded == null -> _state.update { it.copy(loading = false, error = "Trip recording could not be found") }
-            video == null || files == null -> _state.value = loaded.copy(
-                loading = false,
-                error = "Clip does not contain a playable video track",
-            )
-            else -> {
+            video != null && files != null -> {
                 _state.value = loaded.copy(
                     loading = false,
                     durationUs = video.durationUs,
@@ -423,6 +468,16 @@ class TripReviewController(
                 )
                 setupPlayer(files, video)
             }
+            isLogReviewable -> {
+                _state.value = loaded.copy(
+                    loading = false,
+                    durationUs = (logDurationUs ?: 0L).coerceAtLeast(0L),
+                )
+            }
+            else -> _state.value = loaded.copy(
+                loading = false,
+                error = "Clip does not contain a playable video track",
+            )
         }
     }
 
@@ -559,6 +614,7 @@ class TripReviewController(
 
     private companion object {
         const val MICROS_PER_MILLI = 1_000L
+        const val NANOS_PER_MICRO = 1_000L
         const val DEFAULT_VIDEO_W = 1920
         const val DEFAULT_VIDEO_H = 1080
     }

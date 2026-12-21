@@ -28,6 +28,9 @@ class TripTimeline private constructor(
     /** Synchronized phone GNSS fixes recorded in this trip's journal. */
     val gpsRecords: List<GpsRecord> get() = counts.gpsRecords
 
+    /** Synchronized phone barometer pressure samples recorded in this trip's journal. */
+    val baroRecords: List<BaroRecord> get() = counts.baroRecords
+
     /** Projected and heading-stabilized GPS polyline for 30/60 fps mini-map rendering. */
     val gpsTrack: TripGpsTrack get() = counts.gpsTrack
 
@@ -172,6 +175,7 @@ class TripTimeline private constructor(
         val rejected: Int,
         val dropped: Int,
         val gpsRecords: List<GpsRecord>,
+        val baroRecords: List<BaroRecord>,
         val gpsTrack: TripGpsTrack,
     )
 
@@ -187,6 +191,7 @@ class TripTimeline private constructor(
         fun build(journal: Journal, catalog: SignalCatalog?): TripTimeline {
             val samples = HashMap<String, MutableList<Sample>>()
             val gpsFixes = ArrayList<GpsRecord>()
+            val baroSamples = ArrayList<BaroRecord>()
             val breakSeqs = ArrayList<Int>()
             val breakTimes = ArrayList<Long>()
             val gapSeqs = ArrayList<Int>()
@@ -197,6 +202,7 @@ class TripTimeline private constructor(
                 when (record) {
                     is FrameRecord -> rejected += appendBleSamples(catalog, record, seq, samples)
                     is GpsRecord -> appendGpsSample(record, seq, gpsFixes, samples)
+                    is BaroRecord -> baroSamples += record
                     is LinkRecord -> if (!record.connected) {
                         breakSeqs += seq
                         breakTimes += record.tUs
@@ -230,6 +236,7 @@ class TripTimeline private constructor(
                     rejected = rejected,
                     dropped = dropped,
                     gpsRecords = gpsFixes,
+                    baroRecords = baroSamples,
                     gpsTrack = TripGpsTrack.build(gpsFixes),
                 ),
             )

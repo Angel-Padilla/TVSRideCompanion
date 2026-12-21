@@ -25,12 +25,16 @@ import dev.tvsopen.session.ConnectionSnapshot
 import dev.tvsopen.session.LinkDiagnosticsSnapshot
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.trip.SupportedVideoCapabilities
+import dev.tvsopen.trip.TripCameraLens
 import dev.tvsopen.trip.TripCaptureController
+import dev.tvsopen.trip.TripLensCategory
+import dev.tvsopen.trip.TripLensFacing
 import dev.tvsopen.trip.TripVideoSettings
 import dev.tvsopen.ui.screenshot.DEVICE_QUALIFIERS
 import dev.tvsopen.ui.screenshot.RegisterComposeHostActivity
 import dev.tvsopen.ui.screenshot.SCREENSHOT_SDK
 import dev.tvsopen.ui.theme.TVSRideTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -66,6 +70,7 @@ class TripCaptureDrawerTest {
 
         composeRule.onNodeWithTag(CAPTURE_SETTINGS_DRAWER_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("Capture settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Lens").assertDoesNotExist()
         composeRule.onNodeWithText("Quality").assertIsDisplayed()
         composeRule.onNodeWithText("Microphone").assertIsDisplayed()
         composeRule.onNodeWithText("Phone GPS speed").assertIsDisplayed()
@@ -108,10 +113,51 @@ class TripCaptureDrawerTest {
         composeRule.onNodeWithContentDescription("Close settings").performClick()
         composeRule.onNodeWithTag(CAPTURE_SETTINGS_DRAWER_TAG).assertDoesNotExist()
     }
+
+    @Test
+    fun lensSelectorHidesWhenSingleLensAndSwitchesHardwareLensWhenMultipleAvailable() {
+        val lenses = listOf(
+            TripCameraLens("back:phys:0:2", "0", "2", TripLensFacing.BACK, TripLensCategory.ULTRAWIDE, "Ultrawide"),
+            TripCameraLens(
+                id = "back:phys:0:3",
+                logicalCameraId = "0",
+                physicalCameraId = "3",
+                facing = TripLensFacing.BACK,
+                category = TripLensCategory.WIDE,
+                label = "Wide",
+                isDefaultBack = true,
+            ),
+            TripCameraLens("back:phys:0:4", "0", "4", TripLensFacing.BACK, TripLensCategory.TELEPHOTO, "Telephoto"),
+            TripCameraLens("front:log:1", "1", null, TripLensFacing.FRONT, TripLensCategory.FRONT, "Front"),
+        )
+        var selectedLensId: String? = null
+        composeRule.setContent {
+            TVSRideTheme {
+                CaptureOverlayHarness(
+                    initialCapabilities = SupportedVideoCapabilities(lenses = lenses, probed = true),
+                    onLensSelected = { selectedLensId = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(CAPTURE_SETTINGS_BUTTON_TAG).performClick()
+        composeRule.onNodeWithText("Lens").assertIsDisplayed()
+        composeRule.onNodeWithText("Ultrawide").assertIsDisplayed()
+        composeRule.onNodeWithText("Wide").assertIsDisplayed()
+        composeRule.onNodeWithText("Telephoto").assertIsDisplayed()
+        composeRule.onNodeWithText("Front").assertIsDisplayed()
+        composeRule.onNodeWithText("Zoom").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("${CAPTURE_LENS_CHIP_PREFIX}back:phys:0:2").performClick()
+        assertEquals("back:phys:0:2", selectedLensId)
+    }
 }
 
 @Composable
-private fun CaptureOverlayHarness() {
+private fun CaptureOverlayHarness(
+    initialCapabilities: SupportedVideoCapabilities = SupportedVideoCapabilities(),
+    onLensSelected: (String) -> Unit = {},
+) {
     var settingsOpen by remember { mutableStateOf(false) }
     var videoSettings by remember { mutableStateOf(TripVideoSettings()) }
     var micOn by remember { mutableStateOf(false) }
@@ -120,7 +166,7 @@ private fun CaptureOverlayHarness() {
     val diag = remember { LinkDiagnosticsSnapshot() }
     val telemetry = remember { Telemetry() }
     val connection = remember { ConnectionSnapshot() }
-    val capabilities = remember { SupportedVideoCapabilities() }
+    val capabilities = remember(initialCapabilities) { initialCapabilities }
 
     Box(Modifier.fillMaxSize()) {
         CaptureTopBar(
@@ -142,6 +188,10 @@ private fun CaptureOverlayHarness() {
                 capabilities = capabilities,
                 onSelectQuality = { videoSettings = videoSettings.copy(quality = it) },
                 onSelectFrameRate = { videoSettings = videoSettings.copy(frameRate = it) },
+                onSelectLens = { id ->
+                    videoSettings = videoSettings.copy(lensId = id)
+                    onLensSelected(id)
+                },
             )
             MicrophoneRow(
                 on = micOn,
