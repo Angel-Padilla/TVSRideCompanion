@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -168,6 +169,7 @@ internal fun TripSummaryStage(
     val palette = LocalTilePalette.current
     val config = summaryState.config
     val journalUs = reviewState.currentJournalUs
+    val latestToggleChrome by rememberUpdatedState(onToggleChrome)
     val resolvedMedia = remember(config, reviewState.positionUs) {
         SummaryMediaResolver.resolveAt(config, reviewState.positionUs)
     }
@@ -177,7 +179,7 @@ internal fun TripSummaryStage(
             .fillMaxSize()
             .background(palette.blackout)
             .testTag(SUMMARY_STAGE_TAG)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onToggleChrome() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = { latestToggleChrome() }) },
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -210,8 +212,10 @@ internal fun TripSummaryStage(
                 gpsTrack = reviewState.timeline?.gpsTrack,
                 journalTimeUs = journalUs,
                 isPlaying = reviewState.isPlaying,
+                chromeVisible = chromeVisible,
                 stageWidthPx = stageW,
                 stageHeightPx = stageH,
+                onToggleChrome = { latestToggleChrome() },
                 onSwapBackground = onSwapBackground,
                 onMoveInset = onMoveInset,
             )
@@ -456,8 +460,10 @@ private fun SummaryFloatingInsetElement(
     gpsTrack: TripGpsTrack?,
     journalTimeUs: Long,
     isPlaying: Boolean,
+    chromeVisible: Boolean,
     stageWidthPx: Float,
     stageHeightPx: Float,
+    onToggleChrome: () -> Unit,
     onSwapBackground: () -> Unit,
     onMoveInset: (Float, Float) -> Unit,
 ) {
@@ -470,16 +476,22 @@ private fun SummaryFloatingInsetElement(
         .coerceIn(56f, max(56f, stageHeightPx - cardH - 12f))
     val latestX by rememberUpdatedState(config.insetX)
     val latestY by rememberUpdatedState(config.insetY)
+    val latestToggle by rememberUpdatedState(onToggleChrome)
     val blackout = LocalTilePalette.current.blackout
+    val cardShape = RoundedCornerShape(14.dp)
 
-    Surface(
+    Box(
         modifier = Modifier
             .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
             .size(
                 width = with(density) { cardW.toDp() },
                 height = with(density) { cardH.toDp() },
             )
+            .clip(cardShape)
+            .background(blackout.copy(alpha = TIMELINE_CARD_ALPHA), cardShape)
+            .border(1.dp, Color.White.copy(alpha = BORDER_ALPHA), cardShape)
             .testTag(SUMMARY_INSET_CARD_TAG)
+            .pointerInput(Unit) { detectTapGestures(onTap = { latestToggle() }) }
             .pointerInput(stageWidthPx, stageHeightPx) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -488,26 +500,23 @@ private fun SummaryFloatingInsetElement(
                     onMoveInset(nx, ny)
                 }
             },
-        shape = RoundedCornerShape(14.dp),
-        color = blackout.copy(alpha = TIMELINE_CARD_ALPHA),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = BORDER_ALPHA)),
     ) {
-        Box(Modifier.fillMaxSize()) {
-            if (config.stageBackground == SummaryStageBackground.MEDIA) {
-                SummaryGpsMapCanvas(
-                    gpsTrack = gpsTrack,
-                    journalTimeUs = journalTimeUs,
-                    config = config,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                SummaryMediaSurface(
-                    files = files,
-                    resolvedMedia = resolvedMedia,
-                    isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        if (config.stageBackground == SummaryStageBackground.MEDIA) {
+            SummaryGpsMapCanvas(
+                gpsTrack = gpsTrack,
+                journalTimeUs = journalTimeUs,
+                config = config,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SummaryMediaSurface(
+                files = files,
+                resolvedMedia = resolvedMedia,
+                isPlaying = isPlaying,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (chromeVisible) {
             IconButton(
                 onClick = onSwapBackground,
                 modifier = Modifier
@@ -599,16 +608,17 @@ private fun SummaryHeaderBadges(
 ) {
     val blackout = LocalTilePalette.current.blackout
     val connected = LocalTilePalette.current.connected
+    val badgeShape = RoundedCornerShape(12.dp)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val modeText = if (manifestMode == TripCaptureMode.LOG_ONLY) "LOGGED TRIP" else "RECORDED TRIP"
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = connected.copy(alpha = 0.24f),
-                border = BorderStroke(1.dp, connected.copy(alpha = 0.65f)),
+            Box(
+                Modifier
+                    .background(connected.copy(alpha = 0.24f), badgeShape)
+                    .border(1.dp, connected.copy(alpha = 0.65f), badgeShape),
             ) {
                 Text(
                     text = modeText,
@@ -618,10 +628,10 @@ private fun SummaryHeaderBadges(
                 )
             }
             resolvedMedia.primaryLabel?.let { mediaLabel ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = blackout.copy(alpha = CARD_ALPHA),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = BORDER_ALPHA)),
+                Box(
+                    Modifier
+                        .background(blackout.copy(alpha = CARD_ALPHA), badgeShape)
+                        .border(1.dp, Color.White.copy(alpha = BORDER_ALPHA), badgeShape),
                 ) {
                     Text(
                         text = mediaLabel,
@@ -721,11 +731,11 @@ private fun SummaryMetricTile(
     modifier: Modifier = Modifier,
 ) {
     val blackout = LocalTilePalette.current.blackout
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = blackout.copy(alpha = CARD_ALPHA),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = BORDER_ALPHA)),
+    val tileShape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .background(blackout.copy(alpha = CARD_ALPHA), tileShape)
+            .border(1.dp, Color.White.copy(alpha = BORDER_ALPHA), tileShape),
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = SUBTLE_TEXT_ALPHA))
@@ -750,11 +760,11 @@ private fun SummaryMetricTile(
 @Composable
 private fun SummaryCompactChip(label: String, value: String, modifier: Modifier = Modifier) {
     val blackout = LocalTilePalette.current.blackout
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = blackout.copy(alpha = CARD_ALPHA),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = BORDER_ALPHA)),
+    val chipShape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .background(blackout.copy(alpha = CARD_ALPHA), chipShape)
+            .border(1.dp, Color.White.copy(alpha = BORDER_ALPHA), chipShape),
     ) {
         Row(
             Modifier.padding(horizontal = 8.dp, vertical = 5.dp),

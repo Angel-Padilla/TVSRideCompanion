@@ -104,6 +104,68 @@ class TripSummaryStageTest {
     }
 
     @Test
+    fun tappingOutsideButtonsHidesControlsAndTappingAgainBringsThemBack() {
+        var chromeVisible by mutableStateOf(true)
+        val reviewState = sampleReviewState()
+
+        composeRule.setContent {
+            TVSRideTheme {
+                TripSummaryStage(
+                    reviewState = reviewState,
+                    summaryState = TripSummaryController.State(
+                        config = TripSummaryConfig(showInsetElement = true),
+                        fullAnalytics = sampleAnalytics(),
+                        totalDurationUs = 600_000_000L,
+                    ),
+                    chromeVisible = chromeVisible,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onTogglePlay = {},
+                    onSeekUs = {},
+                    onSwapBackground = {},
+                    onMoveInset = { _, _ -> },
+                    onOpenSummaryTools = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(SUMMARY_TIMELINE_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SUMMARY_SWAP_BG_BUTTON_TAG).assertIsDisplayed()
+
+        // First tap outside buttons (even directly on a stat tile) hides the controls
+        composeRule.onNodeWithText("18.40 km").performClick()
+        composeRule.onNodeWithTag(SUMMARY_TIMELINE_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(SUMMARY_SWAP_BG_BUTTON_TAG).assertDoesNotExist()
+
+        // Second tap brings the controls back reliably
+        composeRule.onNodeWithText("18.40 km").performClick()
+        composeRule.onNodeWithTag(SUMMARY_TIMELINE_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SUMMARY_SWAP_BG_BUTTON_TAG).assertIsDisplayed()
+
+        // Tapping the floating inset card also toggles chrome cleanly in both directions
+        composeRule.onNodeWithTag(SUMMARY_INSET_CARD_TAG).performClick()
+        composeRule.onNodeWithTag(SUMMARY_TIMELINE_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(SUMMARY_INSET_CARD_TAG).performClick()
+        composeRule.onNodeWithTag(SUMMARY_TIMELINE_TAG).assertIsDisplayed()
+    }
+
+    private fun sampleReviewState(): TripReviewController.State = TripReviewController.State(
+        loading = false,
+        manifest = TripManifest(
+            id = "trip-log-toggle",
+            vehicle = "ronin_u368",
+            catalogId = "ronin_u368",
+            catalogRevision = 1,
+            createdWallMs = 1_700_000_000L,
+            state = CaptureState.READY,
+            audioRequested = false,
+            mode = TripCaptureMode.LOG_ONLY,
+            durationUs = 600_000_000L,
+        ),
+        positionUs = 120_000_000L,
+        durationUs = 600_000_000L,
+    )
+
+    @Test
     fun captureModeChipsAndMidLogButtonsTriggerCallbacks() {
         var selectedMode by mutableStateOf(TripCaptureMode.RECORD_VIDEO)
         var snaps = 0
