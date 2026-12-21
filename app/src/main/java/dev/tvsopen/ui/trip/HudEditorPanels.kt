@@ -70,7 +70,9 @@ import dev.tvsopen.trip.HudColorSwatch
 import dev.tvsopen.trip.HudDesignPackSummary
 import dev.tvsopen.trip.HudPreset
 import dev.tvsopen.trip.HudWidget
+import dev.tvsopen.trip.MapHighlightKind
 import dev.tvsopen.trip.MiniMapCameraMode
+import dev.tvsopen.trip.MiniMapPerspective
 import dev.tvsopen.trip.MiniMapStyle
 import dev.tvsopen.trip.MiniMapTrailColor
 import dev.tvsopen.trip.MiniMapZoom
@@ -368,11 +370,21 @@ private fun MiniMapOptionsSection(
         for (cam in MiniMapCameraMode.entries) {
             FilterChip(
                 selected = widget.miniMapCamera == cam,
-                onClick = { onUpdate { it.copy(miniMapCamera = cam) } },
+                onClick = {
+                    onUpdate { cur ->
+                        val nextPersp = if (cam == MiniMapCameraMode.FOLLOW_HEADING_UP) {
+                            cur.miniMapPerspective
+                        } else {
+                            MiniMapPerspective.TOP_DOWN
+                        }
+                        cur.copy(miniMapCamera = cam, miniMapPerspective = nextPersp)
+                    }
+                },
                 label = { Text(cam.label) },
             )
         }
     }
+    MiniMapPerspectiveAndRingsSection(widget, onUpdate)
     if (widget.miniMapCamera.isFollow) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -390,6 +402,115 @@ private fun MiniMapOptionsSection(
         }
     }
     MiniMapTrailAndAheadSection(widget, onUpdate)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MiniMapPerspectiveAndRingsSection(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Perspective:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        FilterChip(
+            selected = widget.miniMapPerspective == MiniMapPerspective.TOP_DOWN,
+            onClick = { onUpdate { it.copy(miniMapPerspective = MiniMapPerspective.TOP_DOWN) } },
+            label = { Text(MiniMapPerspective.TOP_DOWN.label) },
+            modifier = Modifier.testTag(MINIMAP_PERSPECTIVE_TOP_TAG),
+        )
+        FilterChip(
+            selected = widget.miniMapPerspective == MiniMapPerspective.INCLINED_BEHIND,
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        miniMapCamera = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                        miniMapPerspective = MiniMapPerspective.INCLINED_BEHIND,
+                    )
+                }
+            },
+            label = { Text(MiniMapPerspective.INCLINED_BEHIND.label) },
+            modifier = Modifier.testTag(MINIMAP_PERSPECTIVE_INCLINED_TAG),
+        )
+    }
+    if (widget.miniMapPerspective == MiniMapPerspective.INCLINED_BEHIND && widget.miniMapCamera.isFollow) {
+        MiniMapInclinedWindowControls(widget, onUpdate)
+    }
+    if (widget.miniMapStyle == MiniMapStyle.VECTOR) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Radar circles:",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            FilterChip(
+                selected = widget.miniMapShowRings,
+                onClick = { onUpdate { it.copy(miniMapShowRings = true) } },
+                label = { Text("Show circles") },
+                modifier = Modifier.testTag(MINIMAP_SHOW_RINGS_TAG),
+            )
+            FilterChip(
+                selected = !widget.miniMapShowRings,
+                onClick = { onUpdate { it.copy(miniMapShowRings = false) } },
+                label = { Text("Hide circles") },
+                modifier = Modifier.testTag(MINIMAP_HIDE_RINGS_TAG),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniMapInclinedWindowControls(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    Text(
+        text = "Tilt angle: ${widget.miniMapTiltDegrees.roundToInt()}°",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Slider(
+        value = widget.miniMapTiltDegrees,
+        onValueChange = { deg -> onUpdate { it.copy(miniMapTiltDegrees = deg) } },
+        valueRange = HudWidget.MIN_MINIMAP_TILT_DEG..HudWidget.MAX_MINIMAP_TILT_DEG,
+        modifier = Modifier.testTag(MINIMAP_TILT_SLIDER_TAG),
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Limit range ahead & behind",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        AppSwitch(
+            checked = widget.miniMapWindowEnabled,
+            onCheckedChange = { enabled -> onUpdate { it.copy(miniMapWindowEnabled = enabled) } },
+            modifier = Modifier.testTag(MINIMAP_WINDOW_SWITCH_TAG),
+        )
+    }
+    if (widget.miniMapWindowEnabled) {
+        Text(
+            text = "In front: ${widget.miniMapAheadMeters.roundToInt()} m",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Slider(
+            value = widget.miniMapAheadMeters,
+            onValueChange = { m -> onUpdate { it.copy(miniMapAheadMeters = m) } },
+            valueRange = HudWidget.MIN_MINIMAP_AHEAD_M..HudWidget.MAX_MINIMAP_AHEAD_M,
+            modifier = Modifier.testTag(MINIMAP_AHEAD_M_SLIDER_TAG),
+        )
+        Text(
+            text = "Behind: ${widget.miniMapBehindMeters.roundToInt()} m",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Slider(
+            value = widget.miniMapBehindMeters,
+            onValueChange = { m -> onUpdate { it.copy(miniMapBehindMeters = m) } },
+            valueRange = HudWidget.MIN_MINIMAP_BEHIND_M..HudWidget.MAX_MINIMAP_BEHIND_M,
+            modifier = Modifier.testTag(MINIMAP_BEHIND_M_SLIDER_TAG),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -439,6 +560,40 @@ private fun MiniMapTrailAndAheadSection(
             swatches = HudBooleanIcons.onColorPalette,
             onSelect = { chosen -> onUpdate { it.copy(onColorArgb = chosen) } },
         )
+    }
+    MiniMapHighlightsRow(widget, onUpdate)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MiniMapHighlightsRow(
+    widget: HudWidget,
+    onUpdate: ((HudWidget) -> HudWidget) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Highlights:",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        for (kind in MapHighlightKind.entries) {
+            val active = kind in widget.miniMapHighlights
+            FilterChip(
+                selected = active,
+                onClick = {
+                    onUpdate { cur ->
+                        val next = if (kind in cur.miniMapHighlights) {
+                            cur.miniMapHighlights - kind
+                        } else {
+                            cur.miniMapHighlights + kind
+                        }
+                        cur.copy(miniMapHighlights = next)
+                    }
+                },
+                label = { Text(kind.label) },
+                modifier = Modifier.testTag("$MINIMAP_HIGHLIGHT_CHIP_PREFIX${kind.id}"),
+            )
+        }
     }
 }
 
@@ -1020,6 +1175,15 @@ internal const val VALUE_OPACITY_SLIDER_TAG = "element_value_opacity_slider"
 internal const val THRESHOLD_VALUE_INPUT_TAG = "element_threshold_value_input"
 internal const val MINIMAP_SHOW_AHEAD_TAG = "element_minimap_show_ahead_chip"
 internal const val MINIMAP_HIDE_AHEAD_TAG = "element_minimap_hide_ahead_chip"
+internal const val MINIMAP_PERSPECTIVE_TOP_TAG = "element_minimap_perspective_top_chip"
+internal const val MINIMAP_PERSPECTIVE_INCLINED_TAG = "element_minimap_perspective_inclined_chip"
+internal const val MINIMAP_SHOW_RINGS_TAG = "element_minimap_show_rings_chip"
+internal const val MINIMAP_HIDE_RINGS_TAG = "element_minimap_hide_rings_chip"
+internal const val MINIMAP_TILT_SLIDER_TAG = "element_minimap_tilt_slider"
+internal const val MINIMAP_WINDOW_SWITCH_TAG = "element_minimap_window_switch"
+internal const val MINIMAP_AHEAD_M_SLIDER_TAG = "element_minimap_ahead_m_slider"
+internal const val MINIMAP_BEHIND_M_SLIDER_TAG = "element_minimap_behind_m_slider"
+internal const val MINIMAP_HIGHLIGHT_CHIP_PREFIX = "element_minimap_highlight_"
 
 @Composable
 internal fun SyncAdjustmentDialog(
@@ -1267,6 +1431,19 @@ internal fun summarizeWidgetMeta(widget: HudWidget): String {
         presentationText,
         widget.designPackId?.let { "Pack: $it" },
         "Ahead hidden".takeIf { widget.presentation == Presentation.MINIMAP && !widget.miniMapShowAhead },
+        "3D ${widget.miniMapTiltDegrees.roundToInt()}°".takeIf {
+            widget.presentation == Presentation.MINIMAP &&
+                widget.miniMapCamera.isFollow &&
+                widget.miniMapPerspective == MiniMapPerspective.INCLINED_BEHIND
+        },
+        "No circles".takeIf {
+            widget.presentation == Presentation.MINIMAP &&
+                widget.miniMapStyle == MiniMapStyle.VECTOR &&
+                !widget.miniMapShowRings
+        },
+        "${widget.miniMapHighlights.size} highlights".takeIf {
+            widget.presentation == Presentation.MINIMAP && widget.miniMapHighlights.isNotEmpty()
+        },
         "Inverted".takeIf { widget.invertBoolean },
         "No BG".takeIf { widget.backgroundOpacity <= 0f },
         "Layer ${widget.layerOrder + 1}",

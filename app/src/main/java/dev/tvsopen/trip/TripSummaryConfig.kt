@@ -1,5 +1,6 @@
 package dev.tvsopen.trip
 
+import dev.tvsopen.protocol.Presentation
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -97,6 +98,18 @@ data class TripSummaryConfig(
     val stageBackground: SummaryStageBackground = SummaryStageBackground.MEDIA,
     val gpsMapStyle: MiniMapStyle = MiniMapStyle.VECTOR,
     val gpsCameraMode: MiniMapCameraMode = MiniMapCameraMode.FULL_TRACK,
+    val gpsZoom: MiniMapZoom = MiniMapZoom.MEDIUM,
+    val gpsPerspective: MiniMapPerspective = MiniMapPerspective.TOP_DOWN,
+    val gpsTiltDegrees: Float = HudWidget.DEFAULT_MINIMAP_TILT_DEG,
+    val gpsWindowEnabled: Boolean = true,
+    val gpsAheadMeters: Float = HudWidget.DEFAULT_MINIMAP_AHEAD_M,
+    val gpsBehindMeters: Float = HudWidget.DEFAULT_MINIMAP_BEHIND_M,
+    val gpsShowAhead: Boolean = true,
+    val gpsShowRings: Boolean = true,
+    val gpsDarkTiles: Boolean = true,
+    val gpsHighlights: Set<MapHighlightKind> = emptySet(),
+    val primaryMetrics: List<SummaryStatMetric> = DEFAULT_PRIMARY_METRICS,
+    val secondaryMetrics: List<SummaryStatMetric> = DEFAULT_SECONDARY_METRICS,
     val showInsetElement: Boolean = true,
     /** Normalized `0..1` center X of the floating inset element (GPS card or Media PiP). */
     val insetX: Float = DEFAULT_INSET_X,
@@ -126,6 +139,73 @@ data class TripSummaryConfig(
 
     fun removeItem(id: String): TripSummaryConfig = copy(items = items.filterNot { it.id == id })
 
+    fun sanitizedGps(): TripSummaryConfig = copy(
+        gpsTiltDegrees = HudWidget.sanitizeRange(
+            gpsTiltDegrees,
+            HudWidget.MIN_MINIMAP_TILT_DEG,
+            HudWidget.MAX_MINIMAP_TILT_DEG,
+            HudWidget.DEFAULT_MINIMAP_TILT_DEG,
+        ),
+        gpsAheadMeters = HudWidget.sanitizeRange(
+            gpsAheadMeters,
+            HudWidget.MIN_MINIMAP_AHEAD_M,
+            HudWidget.MAX_MINIMAP_AHEAD_M,
+            HudWidget.DEFAULT_MINIMAP_AHEAD_M,
+        ),
+        gpsBehindMeters = HudWidget.sanitizeRange(
+            gpsBehindMeters,
+            HudWidget.MIN_MINIMAP_BEHIND_M,
+            HudWidget.MAX_MINIMAP_BEHIND_M,
+            HudWidget.DEFAULT_MINIMAP_BEHIND_M,
+        ),
+        primaryMetrics = normalizeSlots(primaryMetrics, PRIMARY_SLOT_COUNT, DEFAULT_PRIMARY_METRICS),
+        secondaryMetrics = normalizeSlots(secondaryMetrics, SECONDARY_SLOT_COUNT, DEFAULT_SECONDARY_METRICS),
+    )
+
+    fun withPrimaryMetric(slotIndex: Int, metric: SummaryStatMetric): TripSummaryConfig {
+        val slots = normalizeSlots(primaryMetrics, PRIMARY_SLOT_COUNT, DEFAULT_PRIMARY_METRICS).toMutableList()
+        if (slotIndex in slots.indices) slots[slotIndex] = metric
+        return copy(primaryMetrics = slots)
+    }
+
+    fun withSecondaryMetric(slotIndex: Int, metric: SummaryStatMetric): TripSummaryConfig {
+        val slots = normalizeSlots(secondaryMetrics, SECONDARY_SLOT_COUNT, DEFAULT_SECONDARY_METRICS).toMutableList()
+        if (slotIndex in slots.indices) slots[slotIndex] = metric
+        return copy(secondaryMetrics = slots)
+    }
+
+    fun toggleGpsHighlight(kind: MapHighlightKind): TripSummaryConfig {
+        val next = if (kind in gpsHighlights) gpsHighlights - kind else gpsHighlights + kind
+        return copy(gpsHighlights = next)
+    }
+
+    internal fun toMiniMapWidget(
+        id: String,
+        backgroundOpacity: Float,
+        styleOverride: MiniMapStyle = gpsMapStyle,
+    ): HudWidget = HudWidget(
+        id = id,
+        signalId = PhoneGpsSignals.GPS_MINIMAP_ID,
+        presentation = Presentation.MINIMAP,
+        centerX = HALF_CENTER,
+        centerY = HALF_CENTER,
+        width = 1f,
+        height = 1f,
+        miniMapStyle = styleOverride,
+        miniMapCamera = gpsCameraMode,
+        miniMapZoom = gpsZoom,
+        miniMapPerspective = gpsPerspective,
+        miniMapTiltDegrees = gpsTiltDegrees,
+        miniMapWindowEnabled = gpsWindowEnabled,
+        miniMapAheadMeters = gpsAheadMeters,
+        miniMapBehindMeters = gpsBehindMeters,
+        miniMapShowAhead = gpsShowAhead,
+        miniMapShowRings = gpsShowRings,
+        miniMapDarkTiles = gpsDarkTiles,
+        miniMapHighlights = gpsHighlights,
+        backgroundOpacity = backgroundOpacity,
+    ).sanitized()
+
     companion object {
         const val DEFAULT_GRADING_OPACITY = 0.58f
         const val MIN_GRADING_OPACITY = 0.0f
@@ -133,10 +213,32 @@ data class TripSummaryConfig(
         const val DEFAULT_INSET_X = 0.78f
         const val DEFAULT_INSET_Y = 0.20f
         const val DEFAULT_INSET_SCALE = 0.34f
+        const val PRIMARY_SLOT_COUNT = 4
+        const val SECONDARY_SLOT_COUNT = 3
+        val DEFAULT_PRIMARY_METRICS: List<SummaryStatMetric> = listOf(
+            SummaryStatMetric.DISTANCE,
+            SummaryStatMetric.TOP_SPEED,
+            SummaryStatMetric.AVG_SPEED,
+            SummaryStatMetric.ELEVATION_GAIN_LOSS,
+        )
+        val DEFAULT_SECONDARY_METRICS: List<SummaryStatMetric> = listOf(
+            SummaryStatMetric.PEAK_RPM,
+            SummaryStatMetric.MAX_THROTTLE,
+            SummaryStatMetric.MAX_ENGINE_TEMP,
+        )
         private const val MIN_INSET_COORD = 0.12f
         private const val MAX_INSET_COORD = 0.88f
         private const val MIN_INSET_SCALE = 0.22f
         private const val MAX_INSET_SCALE = 0.52f
+        private const val HALF_CENTER = 0.5f
+
+        internal fun normalizeSlots(
+            current: List<SummaryStatMetric>,
+            count: Int,
+            defaults: List<SummaryStatMetric>,
+        ): List<SummaryStatMetric> = List(count) { idx ->
+            current.getOrNull(idx) ?: defaults.getOrElse(idx) { SummaryStatMetric.NONE }
+        }
     }
 }
 
@@ -261,6 +363,18 @@ internal object TripSummaryConfigCodec {
         .put("stageBackground", config.stageBackground.id)
         .put("gpsMapStyle", config.gpsMapStyle.id)
         .put("gpsCameraMode", config.gpsCameraMode.id)
+        .put("gpsZoom", config.gpsZoom.id)
+        .put("gpsPerspective", config.gpsPerspective.id)
+        .put("gpsTiltDegrees", config.gpsTiltDegrees.toDouble())
+        .put("gpsWindowEnabled", config.gpsWindowEnabled)
+        .put("gpsAheadMeters", config.gpsAheadMeters.toDouble())
+        .put("gpsBehindMeters", config.gpsBehindMeters.toDouble())
+        .put("gpsShowAhead", config.gpsShowAhead)
+        .put("gpsShowRings", config.gpsShowRings)
+        .put("gpsDarkTiles", config.gpsDarkTiles)
+        .put("gpsHighlights", JSONArray().apply { config.gpsHighlights.forEach { put(it.id) } })
+        .put("primaryMetrics", JSONArray().apply { config.primaryMetrics.forEach { put(it.id) } })
+        .put("secondaryMetrics", JSONArray().apply { config.secondaryMetrics.forEach { put(it.id) } })
         .put("showInsetElement", config.showInsetElement)
         .put("insetX", config.insetX.toDouble())
         .put("insetY", config.insetY.toDouble())
@@ -285,7 +399,42 @@ internal object TripSummaryConfigCodec {
         TripSummaryConfig(
             stageBackground = SummaryStageBackground.fromIdOrName(o.optString("stageBackground", "")),
             gpsMapStyle = MiniMapStyle.fromIdOrName(o.optString("gpsMapStyle", "")),
-            gpsCameraMode = MiniMapCameraMode.fromIdOrName(o.optString("gpsCameraMode", "")),
+            gpsCameraMode = if (o.has("gpsCameraMode")) {
+                MiniMapCameraMode.fromIdOrName(o.optString("gpsCameraMode", ""))
+            } else {
+                MiniMapCameraMode.FULL_TRACK
+            },
+            gpsZoom = MiniMapZoom.fromIdOrName(o.optString("gpsZoom", MiniMapZoom.MEDIUM.id)),
+            gpsPerspective = MiniMapPerspective.fromIdOrName(
+                o.optString("gpsPerspective", MiniMapPerspective.TOP_DOWN.id),
+            ),
+            gpsTiltDegrees = o.optDouble(
+                "gpsTiltDegrees",
+                HudWidget.DEFAULT_MINIMAP_TILT_DEG.toDouble(),
+            ).toFloat(),
+            gpsWindowEnabled = o.optBoolean("gpsWindowEnabled", true),
+            gpsAheadMeters = o.optDouble(
+                "gpsAheadMeters",
+                HudWidget.DEFAULT_MINIMAP_AHEAD_M.toDouble(),
+            ).toFloat(),
+            gpsBehindMeters = o.optDouble(
+                "gpsBehindMeters",
+                HudWidget.DEFAULT_MINIMAP_BEHIND_M.toDouble(),
+            ).toFloat(),
+            gpsShowAhead = o.optBoolean("gpsShowAhead", true),
+            gpsShowRings = o.optBoolean("gpsShowRings", true),
+            gpsDarkTiles = o.optBoolean("gpsDarkTiles", true),
+            gpsHighlights = decodeHighlightSet(o.optJSONArray("gpsHighlights")),
+            primaryMetrics = decodeMetricList(
+                o.optJSONArray("primaryMetrics"),
+                TripSummaryConfig.PRIMARY_SLOT_COUNT,
+                TripSummaryConfig.DEFAULT_PRIMARY_METRICS,
+            ),
+            secondaryMetrics = decodeMetricList(
+                o.optJSONArray("secondaryMetrics"),
+                TripSummaryConfig.SECONDARY_SLOT_COUNT,
+                TripSummaryConfig.DEFAULT_SECONDARY_METRICS,
+            ),
             showInsetElement = o.optBoolean("showInsetElement", true),
             insetX = o.optDouble("insetX", TripSummaryConfig.DEFAULT_INSET_X.toDouble()).toFloat(),
             insetY = o.optDouble("insetY", TripSummaryConfig.DEFAULT_INSET_Y.toDouble()).toFloat(),
@@ -297,8 +446,29 @@ internal object TripSummaryConfigCodec {
             wholeTripPhotoPath = o.optString("wholeTripPhotoPath", "").takeIf(String::isNotBlank),
             wholeTripPhotoLabel = o.optString("wholeTripPhotoLabel", "Trip background").ifBlank { "Trip background" },
             items = items,
-        )
+        ).sanitizedGps()
     }.getOrNull()
+
+    private fun decodeHighlightSet(arr: JSONArray?): Set<MapHighlightKind> {
+        if (arr == null) return emptySet()
+        val out = LinkedHashSet<MapHighlightKind>(arr.length())
+        for (i in 0 until arr.length()) {
+            MapHighlightKind.fromIdOrName(arr.optString(i, ""))?.let(out::add)
+        }
+        return out
+    }
+
+    private fun decodeMetricList(
+        arr: JSONArray?,
+        count: Int,
+        defaults: List<SummaryStatMetric>,
+    ): List<SummaryStatMetric> {
+        if (arr == null) return defaults
+        val parsed = (0 until min(count, arr.length())).map { idx ->
+            SummaryStatMetric.fromIdOrName(arr.optString(idx, ""))
+        }
+        return TripSummaryConfig.normalizeSlots(parsed, count, defaults)
+    }
 
     private fun encodeItem(item: SummaryMediaItem): JSONObject = JSONObject()
         .put("id", item.id)

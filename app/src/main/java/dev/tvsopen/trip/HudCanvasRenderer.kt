@@ -222,6 +222,7 @@ class HudCanvasRenderer(
                 journalTimeUs = frame.journalTimeUs,
                 widget = widget,
                 textStyle = textStyle,
+                highlights = frame.timeline?.mapHighlights.orEmpty(),
             )
             Presentation.ICON -> drawBooleanIconCard(
                 canvas = canvas,

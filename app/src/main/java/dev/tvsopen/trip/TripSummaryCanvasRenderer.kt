@@ -12,7 +12,6 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import dev.tvsopen.nav.maps.OsmTileStore
-import dev.tvsopen.protocol.Presentation
 import java.io.Closeable
 import java.io.File
 import java.util.Locale
@@ -44,16 +43,8 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
 ) : Closeable {
     private val miniMapRenderer = HudMiniMapRenderer(tileStore = tileStore)
     private val hudTextStyle = HudTextStyle()
-    private val mapWidget = HudWidget(
+    private val mapWidget = config.toMiniMapWidget(
         id = "summary-export-gps",
-        signalId = PhoneGpsSignals.GPS_MINIMAP_ID,
-        presentation = Presentation.MINIMAP,
-        centerX = HALF_F,
-        centerY = HALF_F,
-        width = 1f,
-        height = 1f,
-        miniMapStyle = config.gpsMapStyle,
-        miniMapCamera = config.gpsCameraMode,
         backgroundOpacity = MAP_BG_OPACITY,
     )
 
@@ -107,10 +98,31 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
             fillPaint.shader = null
             fillPaint.color = COLOR_BLACKOUT
             canvas.drawRect(scratchRect, fillPaint)
-            drawGpsMapInRect(canvas, scratchRect, tripTimeUs)
+            val scale = min(w, h) / REF_SHORT_SIDE_PX
+            drawGpsMapInRect(canvas, scratchRect, tripTimeUs, computeBackgroundSafeBounds(h, scale))
         } else {
             drawMediaInRect(canvas, scratchRect, resolved)
         }
+    }
+
+    private fun computeBackgroundSafeBounds(h: Float, scale: Float): Pair<Float, Float> {
+        val pad = OUTER_PAD_PX * scale
+        val gap = GAP_PX * scale
+        val headerBot = pad + (PILL_HEIGHT_PX + SUBTITLE_OFFSET_PX) * scale + gap
+        var bottomTop = h - pad - TIMELINE_CARD_H_PX * scale
+        val analytics = activeAnalytics
+        if (analytics != null) {
+            if (resolveSecondaryChips(analytics).isNotEmpty()) {
+                bottomTop -= (MOTO_CHIP_H_PX * scale + gap)
+            }
+            val primaryRows = resolvePrimaryRows().size
+            if (primaryRows > 0) {
+                bottomTop -= primaryRows * (STAT_TILE_H_PX * scale + gap)
+            }
+        }
+        val topFrac = (headerBot / h).coerceIn(MIN_BG_SAFE_TOP_FRAC, MAX_BG_SAFE_TOP_FRAC)
+        val botFrac = ((bottomTop - gap) / h).coerceIn(topFrac + MIN_BG_SAFE_SPAN_FRAC, MAX_BG_SAFE_BOT_FRAC)
+        return topFrac to botFrac
     }
 
     private fun drawGradingScrim(canvas: Canvas, w: Float, h: Float) {
@@ -168,7 +180,13 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
         canvas.drawRoundRect(scratchRect, radius, radius, strokePaint)
     }
 
-    private fun drawGpsMapInRect(canvas: Canvas, rect: RectF, tripTimeUs: Long) {
+    private fun drawGpsMapInRect(
+        canvas: Canvas,
+        rect: RectF,
+        tripTimeUs: Long,
+        safeVerticalBounds: Pair<Float, Float> = HudMiniMapPerspective.DEFAULT_SAFE_VERTICAL_BOUNDS,
+    ) {
+        val highlights = activeAnalytics?.mapHighlights ?: timeline?.mapHighlights.orEmpty()
         val save = canvas.save()
         canvas.translate(rect.centerX(), rect.centerY())
         miniMapRenderer.draw(
@@ -179,6 +197,8 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
             journalTimeUs = tripTimeUs,
             widget = mapWidget,
             textStyle = hudTextStyle,
+            highlights = highlights,
+            safeVerticalBounds = safeVerticalBounds,
         )
         canvas.restoreToCount(save)
     }
@@ -295,70 +315,94 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
 
         val analytics = activeAnalytics ?: return
         var cursorBottom = timelineTop - gap
-        val hasMoto = analytics.maxRpm != null || analytics.maxThrottlePct != null || analytics.maxEngineTempC != null
-        if (hasMoto) {
+        val chips = resolveSecondaryChips(analytics)
+        if (chips.isNotEmpty()) {
             val stripH = MOTO_CHIP_H_PX * scale
-            drawMotoSecondaryStrip(canvas, pad, cursorBottom - stripH, w - pad * 2f, stripH, scale, analytics)
+            drawSecondaryChipStrip(canvas, pad, cursorBottom - stripH, w - pad * 2f, stripH, scale, chips)
             cursorBottom -= (stripH + gap)
         }
+        val rows = resolvePrimaryRows()
         val tileH = STAT_TILE_H_PX * scale
         val rowWidth = w - pad * 2f
-        val row2Top = cursorBottom - tileH
-        val row1Top = row2Top - gap - tileH
-        drawPrimaryStatTiles(canvas, pad, row1Top, row2Top, rowWidth, tileH, gap, scale, analytics)
+        for (rowIdx in rows.indices.reversed()) {
+            val rowTop = cursorBottom - tileH
+            drawPrimaryStatRow(canvas, pad, rowTop, rowWidth, tileH, gap, scale, rows[rowIdx], analytics)
+            cursorBottom = rowTop - gap
+        }
     }
 
-    @Suppress("LongParameterList") // renders the 2x2 primary jog-tracker stat grid
-    private fun drawPrimaryStatTiles(
+    private fun resolvePrimaryRows(): List<List<SummaryStatMetric>> {
+        val normalized = TripSummaryConfig.normalizeSlots(
+            config.primaryMetrics,
+            TripSummaryConfig.PRIMARY_SLOT_COUNT,
+            TripSummaryConfig.DEFAULT_PRIMARY_METRICS,
+        )
+        val r1 = normalized.subList(0, PRIMARY_ROW_COLS).filter { it != SummaryStatMetric.NONE }
+        val r2 = normalized.subList(PRIMARY_ROW_COLS, TripSummaryConfig.PRIMARY_SLOT_COUNT)
+            .filter { it != SummaryStatMetric.NONE }
+        return listOf(r1, r2).filter { it.isNotEmpty() }
+    }
+
+    private fun resolveSecondaryChips(analytics: TripAnalytics): List<Pair<String, String>> {
+        val normalized = TripSummaryConfig.normalizeSlots(
+            config.secondaryMetrics,
+            TripSummaryConfig.SECONDARY_SLOT_COUNT,
+            TripSummaryConfig.DEFAULT_SECONDARY_METRICS,
+        )
+        return normalized.mapIndexedNotNull { idx, metric ->
+            if (metric == SummaryStatMetric.NONE) {
+                null
+            } else {
+                val stat = metric.format(analytics)
+                val isDefaultSlot = metric == TripSummaryConfig.DEFAULT_SECONDARY_METRICS.getOrNull(idx)
+                if (stat.hasData || !isDefaultSlot) stat.label to stat.compactValue else null
+            }
+        }
+    }
+
+    @Suppress("LongParameterList") // renders one row (1 or 2 columns) of primary jog-tracker stat tiles
+    private fun drawPrimaryStatRow(
         canvas: Canvas,
         pad: Float,
-        row1Top: Float,
-        row2Top: Float,
+        rowTop: Float,
         rowWidth: Float,
         tileH: Float,
         gap: Float,
         scale: Float,
+        rowMetrics: List<SummaryStatMetric>,
         analytics: TripAnalytics,
     ) {
-        val colW = (rowWidth - gap) * HALF_F
-        drawStatTile(
-            canvas,
-            RectF(pad, row1Top, pad + colW, row1Top + tileH),
-            scale,
-            "Distance",
-            String.format(Locale.ROOT, "%.2f km", analytics.distanceKm),
-            "${formatClockSec(analytics.movingDurationUs / MICROS_PER_SECOND)} moving",
-        )
-        drawStatTile(
-            canvas,
-            RectF(pad + colW + gap, row1Top, pad + rowWidth, row1Top + tileH),
-            scale,
-            "Top speed",
-            analytics.topSpeedKmh?.let { String.format(Locale.ROOT, "%.1f km/h", it) } ?: "—",
-            analytics.topClusterSpeedKmh?.let { String.format(Locale.ROOT, "Cluster %.0f km/h", it) } ?: "Ground speed",
-        )
-        drawStatTile(
-            canvas,
-            RectF(pad, row2Top, pad + colW, row2Top + tileH),
-            scale,
-            "Avg speed",
-            analytics.avgSpeedKmh?.let { String.format(Locale.ROOT, "%.1f km/h", it) } ?: "—",
-            analytics.movingAvgSpeedKmh?.let { String.format(Locale.ROOT, "Moving %.1f km/h", it) } ?: "Overall avg",
-        )
-        val elev = analytics.elevation
-        val elevSub = if (elev.minAltitudeM != null && elev.maxAltitudeM != null) {
-            String.format(Locale.ROOT, "%.0f–%.0f m", elev.minAltitudeM, elev.maxAltitudeM)
-        } else {
-            elev.source.label
+        if (rowMetrics.size == 1) {
+            val stat = rowMetrics[0].format(analytics)
+            drawStatTile(
+                canvas,
+                RectF(pad, rowTop, pad + rowWidth, rowTop + tileH),
+                scale,
+                stat.label,
+                stat.value,
+                stat.subtitle,
+            )
+        } else if (rowMetrics.size >= 2) {
+            val colW = (rowWidth - gap) * HALF_F
+            val s0 = rowMetrics[0].format(analytics)
+            val s1 = rowMetrics[1].format(analytics)
+            drawStatTile(
+                canvas,
+                RectF(pad, rowTop, pad + colW, rowTop + tileH),
+                scale,
+                s0.label,
+                s0.value,
+                s0.subtitle,
+            )
+            drawStatTile(
+                canvas,
+                RectF(pad + colW + gap, rowTop, pad + rowWidth, rowTop + tileH),
+                scale,
+                s1.label,
+                s1.value,
+                s1.subtitle,
+            )
         }
-        drawStatTile(
-            canvas,
-            RectF(pad + colW + gap, row2Top, pad + rowWidth, row2Top + tileH),
-            scale,
-            "Elevation",
-            String.format(Locale.ROOT, "+%.0f m / -%.0f m", elev.gainM, elev.lossM),
-            elevSub,
-        )
     }
 
     @Suppress("LongParameterList") // draws one rounded translucent jog-tracker metric tile
@@ -391,20 +435,16 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
         canvas.drawText(subtitle, x, rect.top + TILE_SUB_Y_PX * scale, monoBoldPaint)
     }
 
-    @Suppress("LongParameterList") // draws secondary BLE peak RPM / throttle / engine temp row
-    private fun drawMotoSecondaryStrip(
+    @Suppress("LongParameterList") // draws secondary compact summary chip row
+    private fun drawSecondaryChipStrip(
         canvas: Canvas,
         left: Float,
         top: Float,
         width: Float,
         height: Float,
         scale: Float,
-        analytics: TripAnalytics,
+        chips: List<Pair<String, String>>,
     ) {
-        val chips = ArrayList<Pair<String, String>>(MOTO_CAP)
-        analytics.maxRpm?.let { chips += "Peak RPM" to it.toString() }
-        analytics.maxThrottlePct?.let { chips += "Throttle" to String.format(Locale.ROOT, "%.0f%%", it) }
-        analytics.maxEngineTempC?.let { chips += "Max Temp" to "$it°C" }
         if (chips.isEmpty()) return
 
         val gap = GAP_PX * scale
@@ -651,12 +691,16 @@ internal class TripSummaryCanvasRenderer @Suppress("LongParameterList") construc
         const val VALUE_TEXT_PX = 40f
 
         const val STAT_TILE_H_PX = 132f
+        const val PRIMARY_ROW_COLS = 2
         const val TILE_INSET_PX = 22f
         const val TILE_LABEL_Y_PX = 36f
         const val TILE_VALUE_Y_PX = 82f
         const val TILE_SUB_Y_PX = 114f
         const val MOTO_CHIP_H_PX = 58f
-        const val MOTO_CAP = 3
+        const val MIN_BG_SAFE_TOP_FRAC = 0.06f
+        const val MAX_BG_SAFE_TOP_FRAC = 0.36f
+        const val MIN_BG_SAFE_SPAN_FRAC = 0.18f
+        const val MAX_BG_SAFE_BOT_FRAC = 0.92f
 
         const val TIMELINE_CARD_H_PX = 216f
         const val TIMELINE_HEADER_Y_PX = 42f

@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.hypot
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -195,6 +196,247 @@ class HudMiniMapRendererTest {
         val preShownPx = nonTransparentCount(preFixShown)
         val preHiddenPx = nonTransparentCount(preFixHidden)
         assertTrue("expected preShown ($preShownPx) > preHidden ($preHiddenPx)", preShownPx > preHiddenPx + 50)
+    }
+
+    @Test
+    fun `concentric radar circles toggle removes rings on vector follow map and empty placeholder`() {
+        val timeline = sampleGpsTimeline()
+        val hudRenderer = HudCanvasRenderer()
+        val withRings = HudLayout()
+            .addWidget(PhoneGpsSignals.gpsMiniMap, isPortrait = false, id = "map")
+            .updateWidget("map") {
+                it.copy(
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.45f,
+                    height = 0.65f,
+                    backgroundOpacity = 0.9f,
+                    miniMapStyle = MiniMapStyle.VECTOR,
+                    miniMapCamera = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                    miniMapShowRings = true,
+                )
+            }
+        val withoutRings = withRings.updateWidget("map") { it.copy(miniMapShowRings = false) }
+
+        val bmpWithRings = render(hudRenderer, withRings, timeline, 2_500_000L)
+        val bmpWithoutRings = render(hudRenderer, withoutRings, timeline, 2_500_000L)
+        assertFalse(
+            "disabling concentric radar rings must change rendered vector map",
+            bitmapsEqual(bmpWithRings, bmpWithoutRings),
+        )
+
+        // Also verify empty GPS track placeholder respects miniMapShowRings = false
+        val emptyHeader = JournalHeader("ronin_u368", "", 0, monoStartNs = 0L, wallStartMs = 0L)
+        val emptyTimeline = TripTimeline.build(
+            Journal(emptyHeader, listOf(EndRecord(1_000_000L)), complete = true, skippedLines = 0),
+            catalog = null,
+        )
+        val emptyWithRings = render(hudRenderer, withRings, emptyTimeline, 500_000L)
+        val emptyWithoutRings = render(hudRenderer, withoutRings, emptyTimeline, 500_000L)
+        assertFalse(bitmapsEqual(emptyWithRings, emptyWithoutRings))
+    }
+
+    private fun northboundLongTimeline(): TripTimeline {
+        val header = JournalHeader("ronin_u368", "", 0, monoStartNs = 0L, wallStartMs = 0L)
+        val records = (0..10).map { step ->
+            GpsRecord(
+                tUs = (step + 1) * 1_000_000L,
+                latitude = 19.4300 + step * 0.0006,
+                longitude = -99.1332 + (if (step % 2 == 0) 0.00004 else -0.00004),
+                speedMps = 18f,
+                bearingDeg = 0f,
+            )
+        }
+        return TripTimeline.build(
+            Journal(header, records, complete = true, skippedLines = 0),
+            catalog = null,
+        )
+    }
+
+    @Test
+    fun `ahead and behind distance windowing slices route to exact meter spans`() {
+        val track = northboundLongTimeline().gpsTrack
+        val pose = requireNotNull(track.poseAt(5_500_000L))
+        val aheadIdx = track.firstSmoothedWaypointAfter(5_500_000L)
+
+        val slicedAhead = HudMiniMapPerspective.sliceAheadMeters(
+            track.smoothedWaypoints,
+            aheadIdx,
+            pose,
+            90f,
+        )
+        var aheadLenM = 0f
+        for (i in 1 until slicedAhead.size) {
+            aheadLenM += hypot(
+                slicedAhead[i].eastM - slicedAhead[i - 1].eastM,
+                slicedAhead[i].northM - slicedAhead[i - 1].northM,
+            )
+        }
+        assertEquals(90f, aheadLenM, 1.5f)
+
+        val slicedBehind = HudMiniMapPerspective.sliceBehindSegments(track, pose, 50f)
+        var behindLenM = 0f
+        for (seg in slicedBehind) {
+            behindLenM += hypot(seg.endEastM - seg.startEastM, seg.endNorthM - seg.startNorthM)
+        }
+        assertEquals(50f, behindLenM, 1.5f)
+    }
+
+    @Test
+    fun `inclined 3d behind-driver perspective renders vector and street tiles and round-trips codecs`() =
+        runBlocking {
+            val timeline = northboundLongTimeline()
+            val track = timeline.gpsTrack
+            val tilePng = createSolidPng(Color.rgb(236, 234, 226))
+            val tileStore = OsmTileStore(cacheRoot = tempDir, fetcher = { _, _ -> tilePng })
+            val hudRenderer = HudCanvasRenderer(tileStore = tileStore)
+
+            val topDown = HudLayout()
+                .addWidget(PhoneGpsSignals.gpsMiniMap, isPortrait = false, id = "map")
+                .updateWidget("map") {
+                    it.copy(
+                        centerX = 0.5f,
+                        centerY = 0.5f,
+                        width = 0.50f,
+                        height = 0.72f,
+                        backgroundOpacity = 0f,
+                        miniMapStyle = MiniMapStyle.VECTOR,
+                        miniMapCamera = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                        miniMapPerspective = MiniMapPerspective.TOP_DOWN,
+                    )
+                }
+            val incFull = topDown.updateWidget("map") {
+                it.copy(miniMapPerspective = MiniMapPerspective.INCLINED_BEHIND, miniMapWindowEnabled = false)
+            }
+            val incTight = incFull.updateWidget("map") {
+                it.copy(miniMapWindowEnabled = true, miniMapAheadMeters = 45f, miniMapBehindMeters = 20f)
+            }
+
+            val topBmp = render(hudRenderer, topDown, timeline, 5_500_000L)
+            val fullBmp = render(hudRenderer, incFull, timeline, 5_500_000L)
+            assertFalse(bitmapsEqual(topBmp, fullBmp))
+            val fullInk = nonTransparentCount(fullBmp)
+            val tightInk = nonTransparentCount(render(hudRenderer, incTight, timeline, 5_500_000L))
+            assertTrue("expected tight 3D window ($tightInk px) < full 3D route ($fullInk px)", tightInk + 80 < fullInk)
+
+            val incStreet = incTight.updateWidget("map") {
+                it.copy(miniMapStyle = MiniMapStyle.STREET_TILES, backgroundOpacity = 1f, miniMapShowRings = false)
+            }
+            tileStore.prefetch(track.collectRequiredOsmTiles(incStreet))
+            assertTrue(nonTransparentCount(render(hudRenderer, incStreet, timeline, 5_500_000L)) > 50_000)
+            assertEquals(incStreet, requireNotNull(HudLayoutCodec.decode(HudLayoutCodec.encode(incStreet))))
+
+            val summaryCfg = TripSummaryConfig(
+                stageBackground = SummaryStageBackground.GPS_TRACK,
+                gpsCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                gpsZoom = MiniMapZoom.CLOSE,
+                gpsPerspective = MiniMapPerspective.INCLINED_BEHIND,
+                gpsTiltDegrees = 62f,
+                gpsAheadMeters = 120f,
+                gpsBehindMeters = 35f,
+                gpsShowRings = false,
+                gpsDarkTiles = false,
+            )
+            assertEquals(
+                summaryCfg,
+                requireNotNull(TripSummaryConfigCodec.decode(TripSummaryConfigCodec.encode(summaryCfg))),
+            )
+        }
+
+    @Test
+    fun `map highlights detect top speed accel braking altitude extremes and render callouts`() {
+        val header = JournalHeader("ronin_u368", "", 0, monoStartNs = 0L, wallStartMs = 0L)
+        val records = listOf(
+            GpsRecord(1_000_000L, 19.4300, -99.1332, altitudeM = 2210.0, speedMps = 4f, bearingDeg = 0f),
+            GpsRecord(3_000_000L, 19.4305, -99.1332, altitudeM = 2235.0, speedMps = 22f, bearingDeg = 0f),
+            GpsRecord(5_000_000L, 19.4314, -99.1332, altitudeM = 2280.0, speedMps = 30f, bearingDeg = 0f),
+            GpsRecord(7_000_000L, 19.4320, -99.1332, altitudeM = 2250.0, speedMps = 6f, bearingDeg = 0f),
+            EndRecord(8_000_000L),
+        )
+        val timeline = TripTimeline.build(
+            Journal(header, records, complete = true, skippedLines = 0),
+            catalog = null,
+        )
+        val kinds = timeline.mapHighlights.map { it.kind }.toSet()
+        assertTrue(MapHighlightKind.TOP_SPEED in kinds)
+        assertTrue(MapHighlightKind.MAX_ACCEL in kinds)
+        assertTrue(MapHighlightKind.MAX_BRAKING in kinds)
+        assertTrue(MapHighlightKind.HIGHEST_POINT in kinds)
+        assertTrue(MapHighlightKind.LOWEST_POINT in kinds)
+
+        val hudRenderer = HudCanvasRenderer()
+        val plain = HudLayout()
+            .addWidget(PhoneGpsSignals.gpsMiniMap, isPortrait = false, id = "map")
+            .updateWidget("map") {
+                it.copy(
+                    centerX = 0.5f,
+                    centerY = 0.5f,
+                    width = 0.70f,
+                    height = 0.80f,
+                    backgroundOpacity = 0f,
+                    miniMapCamera = MiniMapCameraMode.FULL_TRACK,
+                )
+            }
+        val highlighted = plain.updateWidget("map") {
+            it.copy(miniMapHighlights = MapHighlightKind.entries.toSet())
+        }
+        val plainInk = nonTransparentCount(render(hudRenderer, plain, timeline, 5_000_000L))
+        val hiInk = nonTransparentCount(render(hudRenderer, highlighted, timeline, 5_000_000L))
+        assertTrue("expected highlight pills ($hiInk px) > plain track ($plainInk px)", hiInk > plainInk + 200)
+    }
+
+    @Test
+    fun `background safe-zone bounds keep driver anchor above summary overlay elements`() {
+        val h = 1000f
+        val safeTopFrac = 0.14f
+        val safeBotFrac = 0.56f
+        val projector = HudMiniMapPerspective.Companion.ChaseProjector(
+            w = 600f,
+            h = h,
+            tiltDegrees = 58f,
+            safeVerticalBounds = safeTopFrac to safeBotFrac,
+        )
+        val safeTopY = (safeTopFrac - 0.5f) * h
+        val safeBotY = (safeBotFrac - 0.5f) * h
+        assertTrue(
+            "expected driver anchor (${projector.anchorY}) cleanly inside ($safeTopY..$safeBotY)",
+            projector.anchorY > safeTopY + 15f && projector.anchorY < safeBotY - 15f,
+        )
+
+        val timeline = northboundLongTimeline()
+        val miniRenderer = HudMiniMapRenderer()
+        val widget = HudWidget(
+            id = "bg-map",
+            signalId = PhoneGpsSignals.GPS_MINIMAP_ID,
+            presentation = Presentation.MINIMAP,
+            centerX = 0.5f,
+            centerY = 0.5f,
+            width = 1f,
+            height = 1f,
+            backgroundOpacity = 0f,
+            miniMapCamera = MiniMapCameraMode.FOLLOW_HEADING_UP,
+            miniMapPerspective = MiniMapPerspective.INCLINED_BEHIND,
+        )
+        val defaultBmp = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888)
+        val safeBmp = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888)
+        Canvas(defaultBmp).apply {
+            translate(200f, 300f)
+            miniRenderer.draw(this, 400f, 600f, timeline.gpsTrack, 5_500_000L, widget, HudTextStyle())
+        }
+        Canvas(safeBmp).apply {
+            translate(200f, 300f)
+            miniRenderer.draw(
+                canvas = this,
+                w = 400f,
+                h = 600f,
+                track = timeline.gpsTrack,
+                journalTimeUs = 5_500_000L,
+                widget = widget,
+                textStyle = HudTextStyle(),
+                safeVerticalBounds = safeTopFrac to safeBotFrac,
+            )
+        }
+        assertFalse(bitmapsEqual(defaultBmp, safeBmp))
     }
 
     private fun render(renderer: HudCanvasRenderer, layout: HudLayout, timeline: TripTimeline, tUs: Long): Bitmap {

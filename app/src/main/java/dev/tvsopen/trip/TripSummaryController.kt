@@ -140,7 +140,18 @@ class TripSummaryController(
     }
 
     fun setGpsCameraMode(mode: MiniMapCameraMode) {
-        mutateConfig { it.copy(gpsCameraMode = mode) }
+        mutateConfig {
+            val nextPerspective = if (mode == MiniMapCameraMode.FOLLOW_HEADING_UP) {
+                it.gpsPerspective
+            } else {
+                MiniMapPerspective.TOP_DOWN
+            }
+            it.copy(gpsCameraMode = mode, gpsPerspective = nextPerspective)
+        }
+    }
+
+    fun updateGpsMapConfig(transform: (TripSummaryConfig) -> TripSummaryConfig) {
+        mutateConfig { transform(it).sanitizedGps() }
     }
 
     fun setShowInsetElement(show: Boolean) {

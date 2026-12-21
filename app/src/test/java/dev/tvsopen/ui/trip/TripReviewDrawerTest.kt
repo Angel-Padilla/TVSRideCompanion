@@ -412,6 +412,19 @@ class TripReviewDrawerTest {
         // Tapping Show ahead re-enables the smoothed path ahead.
         composeRule.onNodeWithTag(MINIMAP_SHOW_AHEAD_TAG).performScrollTo().performClick()
         assertTrue(requireNotNull(latestLayout?.widget("map-w")).miniMapShowAhead)
+
+        // Switching to Vector track + Inclined (Behind) auto-enables Follow (Heading-Up), range window, and circle toggle.
+        composeRule.onNodeWithText("Vector track").performScrollTo().performClick()
+        composeRule.onNodeWithTag(MINIMAP_PERSPECTIVE_INCLINED_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(MINIMAP_HIDE_RINGS_TAG).performScrollTo().performClick()
+
+        val inclinedMap = requireNotNull(latestLayout?.widget("map-w"))
+        assertEquals(MiniMapCameraMode.FOLLOW_HEADING_UP, inclinedMap.miniMapCamera)
+        assertEquals(dev.tvsopen.trip.MiniMapPerspective.INCLINED_BEHIND, inclinedMap.miniMapPerspective)
+        assertTrue(inclinedMap.miniMapWindowEnabled)
+        assertFalse(inclinedMap.miniMapShowRings)
+        assertTrue(summarizeWidgetMeta(inclinedMap).contains("3D 58°"))
+        assertTrue(summarizeWidgetMeta(inclinedMap).contains("No circles"))
     }
 
     @Test

@@ -42,6 +42,12 @@ data class TripAnalytics(
     val maxThrottlePct: Double?,
     val maxEngineTempC: Int?,
     val chartPoints: List<SummaryInstantSample>,
+    val maxAccelMps2: Double? = null,
+    val maxBrakingMps2: Double? = null,
+    val bestZeroTo60Sec: Double? = null,
+    val minBatteryV: Double? = null,
+    val maxBatteryV: Double? = null,
+    val mapHighlights: List<MapHighlightPoint> = emptyList(),
 )
 
 /**
@@ -81,6 +87,7 @@ object TripSummaryEngine {
         val odoDeltaKm = computeOdometerDeltaKm(timeline, sigs.odometer, startUs, endUs)
         val speedAcc = accumulateSpeedAndMotion(points)
         val engineAcc = accumulateEnginePeaks(timeline, sigs, points)
+        val extra = TripMapHighlightDetector.analyzeWindow(timeline, startUs, endUs, elevation)
 
         val integratedDistKm = if (speedAcc.integratedDistanceKm > 0.0) speedAcc.integratedDistanceKm else 0.0
         val resolvedDistanceKm = odoDeltaKm?.takeIf { it > 0.0 }
@@ -117,6 +124,12 @@ object TripSummaryEngine {
             maxThrottlePct = engineAcc.maxThrottlePct,
             maxEngineTempC = engineAcc.maxEngineTempC,
             chartPoints = points,
+            maxAccelMps2 = extra.maxAccelMps2,
+            maxBrakingMps2 = extra.maxBrakingMps2,
+            bestZeroTo60Sec = extra.bestZeroTo60Sec,
+            minBatteryV = extra.minBatteryV,
+            maxBatteryV = extra.maxBatteryV,
+            mapHighlights = extra.highlights,
         )
     }
 

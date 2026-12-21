@@ -1,20 +1,29 @@
 package dev.tvsopen.ui.trip
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.tvsopen.trip.AltitudeSample
 import dev.tvsopen.trip.AltitudeSource
 import dev.tvsopen.trip.CaptureState
 import dev.tvsopen.trip.FusedElevationProfile
+import dev.tvsopen.trip.MapHighlightKind
+import dev.tvsopen.trip.MiniMapCameraMode
+import dev.tvsopen.trip.MiniMapPerspective
 import dev.tvsopen.trip.SummaryInstantSample
 import dev.tvsopen.trip.SummaryStageBackground
+import dev.tvsopen.trip.SummaryStatMetric
 import dev.tvsopen.trip.TripAnalytics
 import dev.tvsopen.trip.TripCaptureMode
 import dev.tvsopen.trip.TripManifest
@@ -197,6 +206,138 @@ class TripSummaryStageTest {
         composeRule.onNodeWithTag(MID_LOG_CLIP_BUTTON_TAG).performClick()
         assertEquals(1, snaps)
         assertEquals(1, clips)
+    }
+
+    @Test
+    fun summaryDrawerSupportsDriverFollowInclinedBehindViewAndRemovingConcentricCircles() {
+        val controller = TripSummaryController(composeRule.activity, "trip-map-drawer-test")
+        try {
+            composeRule.setContent {
+                val state by controller.state.collectAsState()
+                TVSRideTheme {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    ) {
+                        TripSummaryDrawerContent(
+                            reviewState = sampleReviewState(),
+                            summaryState = state,
+                            summaryController = controller,
+                            onSeekUs = {},
+                            onExportDataframes = {},
+                        )
+                    }
+                }
+            }
+
+            // Selecting Inclined (Behind) automatically switches Summary GPS camera to Follow (Heading-Up)
+            composeRule.onNodeWithTag(SUMMARY_GPS_PERSPECTIVE_INCLINED_TAG).performScrollTo().performClick()
+            assertEquals(MiniMapCameraMode.FOLLOW_HEADING_UP, controller.state.value.config.gpsCameraMode)
+            assertEquals(MiniMapPerspective.INCLINED_BEHIND, controller.state.value.config.gpsPerspective)
+            composeRule.onNodeWithTag(SUMMARY_GPS_WINDOW_SWITCH_TAG).performScrollTo().assertIsDisplayed()
+
+            // Rider can toggle concentric circles off at will on the Vector track summary map
+            assertEquals(true, controller.state.value.config.gpsShowRings)
+            composeRule.onNodeWithTag(SUMMARY_GPS_RINGS_SWITCH_TAG).performScrollTo().performClick()
+            assertEquals(false, controller.state.value.config.gpsShowRings)
+        } finally {
+            controller.close()
+        }
+    }
+
+    @Test
+    fun summaryDrawerConfiguresMapHighlightsAndCustomStatElementSlots() {
+        val controller = TripSummaryController(composeRule.activity, "trip-slots-highlights-test")
+        try {
+            composeRule.setContent {
+                val state by controller.state.collectAsState()
+                TVSRideTheme {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    ) {
+                        TripSummaryDrawerContent(
+                            reviewState = sampleReviewState(),
+                            summaryState = state,
+                            summaryController = controller,
+                            onSeekUs = {},
+                            onExportDataframes = {},
+                        )
+                    }
+                }
+            }
+
+            composeRule
+                .onNodeWithTag("${SUMMARY_MAP_HIGHLIGHT_PREFIX}${MapHighlightKind.TOP_SPEED.id}")
+                .performScrollTo()
+                .performClick()
+            composeRule
+                .onNodeWithTag("${SUMMARY_MAP_HIGHLIGHT_PREFIX}${MapHighlightKind.HIGHEST_POINT.id}")
+                .performScrollTo()
+                .performClick()
+            assertEquals(
+                setOf(MapHighlightKind.TOP_SPEED, MapHighlightKind.HIGHEST_POINT),
+                controller.state.value.config.gpsHighlights,
+            )
+
+            composeRule.onNodeWithTag("${SUMMARY_SLOT_TAB_PREFIX}0").performScrollTo().performClick()
+            composeRule
+                .onNodeWithTag("${SUMMARY_SLOT_METRIC_PREFIX}${SummaryStatMetric.HIGHEST_ALTITUDE.id}")
+                .performScrollTo()
+                .performClick()
+            composeRule.onNodeWithTag("${SUMMARY_SLOT_TAB_PREFIX}1").performScrollTo().performClick()
+            composeRule
+                .onNodeWithTag("${SUMMARY_SLOT_METRIC_PREFIX}${SummaryStatMetric.NONE.id}")
+                .performScrollTo()
+                .performClick()
+            assertEquals(SummaryStatMetric.HIGHEST_ALTITUDE, controller.state.value.config.primaryMetrics[0])
+            assertEquals(SummaryStatMetric.NONE, controller.state.value.config.primaryMetrics[1])
+        } finally {
+            controller.close()
+        }
+    }
+
+    @Test
+    fun summaryStageRendersCustomizedSummaryElementMetrics() {
+        val customConfig = TripSummaryConfig(
+            primaryMetrics = listOf(
+                SummaryStatMetric.HIGHEST_ALTITUDE,
+                SummaryStatMetric.LOWEST_ALTITUDE,
+                SummaryStatMetric.MAX_ACCEL,
+                SummaryStatMetric.NONE,
+            ),
+            secondaryMetrics = listOf(
+                SummaryStatMetric.MAX_BRAKING,
+                SummaryStatMetric.NONE,
+                SummaryStatMetric.NONE,
+            ),
+        )
+        val analytics = sampleAnalytics().copy(maxAccelMps2 = 3.4, maxBrakingMps2 = 4.8)
+
+        composeRule.setContent {
+            TVSRideTheme {
+                TripSummaryStage(
+                    reviewState = sampleReviewState(),
+                    summaryState = TripSummaryController.State(
+                        config = customConfig,
+                        fullAnalytics = analytics,
+                        totalDurationUs = 600_000_000L,
+                    ),
+                    chromeVisible = true,
+                    onToggleChrome = {},
+                    onTogglePlay = {},
+                    onSeekUs = {},
+                    onSwapBackground = {},
+                    onMoveInset = { _, _ -> },
+                    onOpenSummaryTools = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Highest point").assertIsDisplayed()
+        composeRule.onNodeWithText("2660 m").assertIsDisplayed()
+        composeRule.onNodeWithText("Lowest point").assertIsDisplayed()
+        composeRule.onNodeWithText("2240 m").assertIsDisplayed()
+        composeRule.onNodeWithText("+3.4 m/s²").assertIsDisplayed()
+        composeRule.onNodeWithText("-4.8 m/s²").assertIsDisplayed()
     }
 
     private fun sampleAnalytics(): TripAnalytics {

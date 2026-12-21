@@ -28,7 +28,6 @@ import androidx.media3.transformer.Transformer
 import com.google.common.collect.ImmutableList
 import dev.tvsopen.log.Log
 import dev.tvsopen.nav.maps.OsmTileStore
-import dev.tvsopen.protocol.Presentation
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -151,7 +150,6 @@ object TripSummaryExporter {
     private const val MIN_WINDOW_SPAN_US = 1_000_000L
     private const val FAST_SEEK_SPEEDUP_RATIO = 2L
     private const val MIN_DURATION_MS = 1_000L
-    private const val HALF_F = 0.5f
 
     fun requiresDocumentPicker(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
@@ -381,16 +379,10 @@ object TripSummaryExporter {
         if (config.gpsMapStyle == MiniMapStyle.STREET_TILES && timeline != null && !timeline.gpsTrack.isEmpty) {
             val tempLayout = HudLayout(
                 widgets = listOf(
-                    HudWidget(
+                    config.toMiniMapWidget(
                         id = "prefetch",
-                        signalId = PhoneGpsSignals.GPS_MINIMAP_ID,
-                        presentation = Presentation.MINIMAP,
-                        centerX = HALF_F,
-                        centerY = HALF_F,
-                        width = 1f,
-                        height = 1f,
-                        miniMapStyle = MiniMapStyle.STREET_TILES,
-                        miniMapCamera = config.gpsCameraMode,
+                        backgroundOpacity = 1f,
+                        styleOverride = MiniMapStyle.STREET_TILES,
                     ),
                 ),
             )

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -69,11 +70,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dev.tvsopen.nav.maps.OsmTileStore
-import dev.tvsopen.protocol.Presentation
+import dev.tvsopen.trip.HudMiniMapPerspective
 import dev.tvsopen.trip.HudMiniMapRenderer
 import dev.tvsopen.trip.HudTextStyle
-import dev.tvsopen.trip.HudWidget
-import dev.tvsopen.trip.PhoneGpsSignals
+import dev.tvsopen.trip.MapHighlightPoint
 import dev.tvsopen.trip.ResolvedSummaryMedia
 import dev.tvsopen.trip.SummaryInstantSample
 import dev.tvsopen.trip.SummaryMediaItem
@@ -81,6 +81,7 @@ import dev.tvsopen.trip.SummaryMediaKind
 import dev.tvsopen.trip.SummaryMediaResolver
 import dev.tvsopen.trip.SummaryPlacementKind
 import dev.tvsopen.trip.SummaryStageBackground
+import dev.tvsopen.trip.SummaryStatMetric
 import dev.tvsopen.trip.TripAnalytics
 import dev.tvsopen.trip.TripCaptureMode
 import dev.tvsopen.trip.TripFiles
@@ -145,6 +146,17 @@ private const val PIN_DOT_RADIUS_FRAC = 0.28f
 private const val MIN_PIN_DOT_PX = 3f
 private const val HALF_F = 0.5f
 private const val MAP_BG_OPACITY = 0.9f
+private const val DEFAULT_SAFE_TOP_FRAC = 0.14f
+private const val DEFAULT_SAFE_BOT_CHROME_FRAC = 0.56f
+private const val DEFAULT_SAFE_BOT_HIDDEN_FRAC = 0.74f
+private const val MIN_SAFE_TOP_FRAC = 0.06f
+private const val MAX_SAFE_TOP_FRAC = 0.36f
+private const val MIN_SAFE_SPAN_FRAC = 0.18f
+private const val MAX_SAFE_BOT_FRAC = 0.92f
+private const val OVERLAY_TOP_PAD_DP = 60
+private const val OVERLAY_BOT_PAD_DP = 12
+private const val SAFE_EXTRA_CLEARANCE_DP = 8
+private const val PRIMARY_ROW_COLS = 2
 
 /**
  * Full-screen Jog-Tracker Trip Summary stage supporting Approach A crossfading
@@ -173,6 +185,11 @@ internal fun TripSummaryStage(
     val resolvedMedia = remember(config, reviewState.positionUs) {
         SummaryMediaResolver.resolveAt(config, reviewState.positionUs)
     }
+    val highlights = summaryState.activeAnalytics?.mapHighlights
+        ?: reviewState.timeline?.mapHighlights.orEmpty()
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var bottomStackHeightPx by remember { mutableIntStateOf(0) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -183,12 +200,17 @@ internal fun TripSummaryStage(
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val bgSafeBounds = remember(stageH, headerHeightPx, bottomStackHeightPx, chromeVisible, density) {
+            computeStageSafeBounds(stageH, headerHeightPx, bottomStackHeightPx, chromeVisible, density)
+        }
 
         SummaryPrimaryBackdrop(
             config = config,
             files = reviewState.files,
             resolvedMedia = resolvedMedia,
             gpsTrack = reviewState.timeline?.gpsTrack,
+            highlights = highlights,
+            safeVerticalBounds = bgSafeBounds,
             journalTimeUs = journalUs,
             isPlaying = reviewState.isPlaying,
         )
@@ -199,6 +221,8 @@ internal fun TripSummaryStage(
             summaryState = summaryState,
             resolvedMedia = resolvedMedia,
             chromeVisible = chromeVisible,
+            onHeaderHeightMeasured = { headerHeightPx = it },
+            onBottomHeightMeasured = { bottomStackHeightPx = it },
             onTogglePlay = onTogglePlay,
             onSeekUs = onSeekUs,
             onOpenSummaryTools = onOpenSummaryTools,
@@ -210,6 +234,7 @@ internal fun TripSummaryStage(
                 files = reviewState.files,
                 resolvedMedia = resolvedMedia,
                 gpsTrack = reviewState.timeline?.gpsTrack,
+                highlights = highlights,
                 journalTimeUs = journalUs,
                 isPlaying = reviewState.isPlaying,
                 chromeVisible = chromeVisible,
@@ -223,6 +248,32 @@ internal fun TripSummaryStage(
     }
 }
 
+private fun computeStageSafeBounds(
+    stageH: Float,
+    headerHeightPx: Int,
+    bottomStackHeightPx: Int,
+    chromeVisible: Boolean,
+    density: androidx.compose.ui.unit.Density,
+): Pair<Float, Float> {
+    if (stageH <= 1f) return DEFAULT_SAFE_TOP_FRAC to DEFAULT_SAFE_BOT_CHROME_FRAC
+    val topPadPx = with(density) { OVERLAY_TOP_PAD_DP.dp.toPx() }
+    val botPadPx = with(density) { OVERLAY_BOT_PAD_DP.dp.toPx() }
+    val extraPx = with(density) { SAFE_EXTRA_CLEARANCE_DP.dp.toPx() }
+    val topFrac = if (headerHeightPx > 0) {
+        ((topPadPx + headerHeightPx + extraPx) / stageH).coerceIn(MIN_SAFE_TOP_FRAC, MAX_SAFE_TOP_FRAC)
+    } else {
+        DEFAULT_SAFE_TOP_FRAC
+    }
+    val fallbackBot = if (chromeVisible) DEFAULT_SAFE_BOT_CHROME_FRAC else DEFAULT_SAFE_BOT_HIDDEN_FRAC
+    val botFrac = if (bottomStackHeightPx > 0) {
+        ((stageH - botPadPx - bottomStackHeightPx - extraPx) / stageH)
+            .coerceIn(topFrac + MIN_SAFE_SPAN_FRAC, MAX_SAFE_BOT_FRAC)
+    } else {
+        max(topFrac + MIN_SAFE_SPAN_FRAC, fallbackBot)
+    }
+    return topFrac to botFrac
+}
+
 @Suppress("LongParameterList") // primary background switcher between Approach A media and GPS route map
 @Composable
 private fun SummaryPrimaryBackdrop(
@@ -230,14 +281,18 @@ private fun SummaryPrimaryBackdrop(
     files: TripFiles?,
     resolvedMedia: ResolvedSummaryMedia,
     gpsTrack: TripGpsTrack?,
+    highlights: List<MapHighlightPoint>,
+    safeVerticalBounds: Pair<Float, Float>,
     journalTimeUs: Long,
     isPlaying: Boolean,
 ) {
     if (config.stageBackground == SummaryStageBackground.GPS_TRACK) {
         SummaryGpsMapCanvas(
             gpsTrack = gpsTrack,
+            highlights = highlights,
             journalTimeUs = journalTimeUs,
             config = config,
+            safeVerticalBounds = safeVerticalBounds,
             modifier = Modifier.fillMaxSize(),
         )
     } else {
@@ -402,12 +457,15 @@ private fun SyncedClipVideoPlayer(
     )
 }
 
+@Suppress("LongParameterList") // renders full-bleed or inset GPS track with optional safe-zone framing & highlights
 @Composable
 private fun SummaryGpsMapCanvas(
     gpsTrack: TripGpsTrack?,
+    highlights: List<MapHighlightPoint>,
     journalTimeUs: Long,
     config: TripSummaryConfig,
     modifier: Modifier = Modifier,
+    safeVerticalBounds: Pair<Float, Float> = HudMiniMapPerspective.DEFAULT_SAFE_VERTICAL_BOUNDS,
 ) {
     val ctx = LocalContext.current
     var tileTick by remember { mutableIntStateOf(0) }
@@ -415,19 +473,8 @@ private fun SummaryGpsMapCanvas(
     val renderer = remember(tileStore) {
         HudMiniMapRenderer(tileStore = tileStore, onTileLoaded = { tileTick++ })
     }
-    val mapWidget = remember(config.gpsMapStyle, config.gpsCameraMode) {
-        HudWidget(
-            id = "summary-gps",
-            signalId = PhoneGpsSignals.GPS_MINIMAP_ID,
-            presentation = Presentation.MINIMAP,
-            centerX = HALF_F,
-            centerY = HALF_F,
-            width = 1f,
-            height = 1f,
-            miniMapStyle = config.gpsMapStyle,
-            miniMapCamera = config.gpsCameraMode,
-            backgroundOpacity = MAP_BG_OPACITY,
-        )
+    val mapWidget = remember(config) {
+        config.toMiniMapWidget(id = "summary-gps", backgroundOpacity = MAP_BG_OPACITY)
     }
     val textStyle = remember { HudTextStyle() }
 
@@ -445,6 +492,8 @@ private fun SummaryGpsMapCanvas(
                 journalTimeUs = journalTimeUs,
                 widget = mapWidget,
                 textStyle = textStyle,
+                highlights = highlights,
+                safeVerticalBounds = safeVerticalBounds,
             )
             native.restoreToCount(save)
         }
@@ -458,6 +507,7 @@ private fun SummaryFloatingInsetElement(
     files: TripFiles?,
     resolvedMedia: ResolvedSummaryMedia,
     gpsTrack: TripGpsTrack?,
+    highlights: List<MapHighlightPoint>,
     journalTimeUs: Long,
     isPlaying: Boolean,
     chromeVisible: Boolean,
@@ -504,6 +554,7 @@ private fun SummaryFloatingInsetElement(
         if (config.stageBackground == SummaryStageBackground.MEDIA) {
             SummaryGpsMapCanvas(
                 gpsTrack = gpsTrack,
+                highlights = highlights,
                 journalTimeUs = journalTimeUs,
                 config = config,
                 modifier = Modifier.fillMaxSize(),
@@ -544,6 +595,8 @@ private fun SummaryMetricsAndTimelineOverlay(
     summaryState: TripSummaryController.State,
     resolvedMedia: ResolvedSummaryMedia,
     chromeVisible: Boolean,
+    onHeaderHeightMeasured: (Int) -> Unit,
+    onBottomHeightMeasured: (Int) -> Unit,
     onTogglePlay: () -> Unit,
     onSeekUs: (Long) -> Unit,
     onOpenSummaryTools: () -> Unit,
@@ -562,17 +615,22 @@ private fun SummaryMetricsAndTimelineOverlay(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp)
-            .padding(top = 60.dp, bottom = 12.dp),
+            .padding(top = OVERLAY_TOP_PAD_DP.dp, bottom = OVERLAY_BOT_PAD_DP.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        SummaryHeaderBadges(
-            manifestMode = reviewState.manifest?.mode ?: TripCaptureMode.RECORD_VIDEO,
-            analytics = analytics,
-            filterStatsToRange = summaryState.filterStatsToRange,
-            resolvedMedia = resolvedMedia,
-        )
+        Box(Modifier.onSizeChanged { onHeaderHeightMeasured(it.height) }) {
+            SummaryHeaderBadges(
+                manifestMode = reviewState.manifest?.mode ?: TripCaptureMode.RECORD_VIDEO,
+                analytics = analytics,
+                filterStatsToRange = summaryState.filterStatsToRange,
+                resolvedMedia = resolvedMedia,
+            )
+        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.onSizeChanged { onBottomHeightMeasured(it.height) },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             summaryState.exportProgress?.takeIf { it.isRunning }?.let { activeExp ->
                 SummaryCompactChip(
                     label = activeExp.label,
@@ -581,8 +639,8 @@ private fun SummaryMetricsAndTimelineOverlay(
                 )
             }
             if (analytics != null) {
-                SummaryPrimaryStatsGrid(analytics)
-                SummaryMotoSecondaryRow(analytics)
+                SummaryPrimaryStatsGrid(analytics, summaryState.config.primaryMetrics)
+                SummaryMotoSecondaryRow(analytics, summaryState.config.secondaryMetrics)
             }
             if (chromeVisible) {
                 SummaryTimelineCard(
@@ -660,43 +718,42 @@ private fun SummaryHeaderBadges(
 }
 
 @Composable
-private fun SummaryPrimaryStatsGrid(analytics: TripAnalytics) {
+private fun SummaryPrimaryStatsGrid(
+    analytics: TripAnalytics,
+    slots: List<SummaryStatMetric>,
+) {
+    val normalized = TripSummaryConfig.normalizeSlots(
+        slots,
+        TripSummaryConfig.PRIMARY_SLOT_COUNT,
+        TripSummaryConfig.DEFAULT_PRIMARY_METRICS,
+    )
+    val row1 = normalized.subList(0, PRIMARY_ROW_COLS).filter { it != SummaryStatMetric.NONE }
+    val row2 = normalized.subList(PRIMARY_ROW_COLS, TripSummaryConfig.PRIMARY_SLOT_COUNT)
+        .filter { it != SummaryStatMetric.NONE }
+    if (row1.isEmpty() && row2.isEmpty()) return
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SummaryMetricTile(
-                label = "Distance",
-                value = String.format(Locale.ROOT, "%.2f km", analytics.distanceKm),
-                subtitle = "${TripFormat.durationUs(analytics.movingDurationUs)} moving",
-                modifier = Modifier.weight(1f),
-            )
-            SummaryMetricTile(
-                label = "Top speed",
-                value = analytics.topSpeedKmh?.let { String.format(Locale.ROOT, "%.1f km/h", it) } ?: "—",
-                subtitle = analytics.topClusterSpeedKmh?.let {
-                    String.format(Locale.ROOT, "Cluster %.0f km/h", it)
-                } ?: "Ground speed",
-                modifier = Modifier.weight(1f),
-            )
+        if (row1.isNotEmpty()) {
+            SummaryPrimaryStatsRow(analytics, row1)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (row2.isNotEmpty()) {
+            SummaryPrimaryStatsRow(analytics, row2)
+        }
+    }
+}
+
+@Composable
+private fun SummaryPrimaryStatsRow(
+    analytics: TripAnalytics,
+    rowMetrics: List<SummaryStatMetric>,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (metric in rowMetrics) {
+            val formatted = metric.format(analytics)
             SummaryMetricTile(
-                label = "Avg speed",
-                value = analytics.avgSpeedKmh?.let { String.format(Locale.ROOT, "%.1f km/h", it) } ?: "—",
-                subtitle = analytics.movingAvgSpeedKmh?.let {
-                    String.format(Locale.ROOT, "Moving %.1f km/h", it)
-                } ?: "Overall avg",
-                modifier = Modifier.weight(1f),
-            )
-            val elev = analytics.elevation
-            val elevRange = if (elev.minAltitudeM != null && elev.maxAltitudeM != null) {
-                String.format(Locale.ROOT, "%.0f–%.0f m", elev.minAltitudeM, elev.maxAltitudeM)
-            } else {
-                elev.source.label
-            }
-            SummaryMetricTile(
-                label = "Elevation",
-                value = String.format(Locale.ROOT, "+%.0f m / -%.0f m", elev.gainM, elev.lossM),
-                subtitle = elevRange,
+                label = formatted.label,
+                value = formatted.value,
+                subtitle = formatted.subtitle,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -704,21 +761,28 @@ private fun SummaryPrimaryStatsGrid(analytics: TripAnalytics) {
 }
 
 @Composable
-private fun SummaryMotoSecondaryRow(analytics: TripAnalytics) {
-    if (analytics.maxRpm == null && analytics.maxThrottlePct == null && analytics.maxEngineTempC == null) return
+private fun SummaryMotoSecondaryRow(
+    analytics: TripAnalytics,
+    slots: List<SummaryStatMetric>,
+) {
+    val normalized = TripSummaryConfig.normalizeSlots(
+        slots,
+        TripSummaryConfig.SECONDARY_SLOT_COUNT,
+        TripSummaryConfig.DEFAULT_SECONDARY_METRICS,
+    )
+    val chips = normalized.mapIndexedNotNull { idx, metric ->
+        if (metric == SummaryStatMetric.NONE) {
+            null
+        } else {
+            val stat = metric.format(analytics)
+            val isDefaultSlot = metric == TripSummaryConfig.DEFAULT_SECONDARY_METRICS.getOrNull(idx)
+            if (stat.hasData || !isDefaultSlot) stat else null
+        }
+    }
+    if (chips.isEmpty()) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        analytics.maxRpm?.let { rpm ->
-            SummaryCompactChip(label = "Peak RPM", value = rpm.toString(), modifier = Modifier.weight(1f))
-        }
-        analytics.maxThrottlePct?.let { thr ->
-            SummaryCompactChip(
-                label = "Throttle",
-                value = String.format(Locale.ROOT, "%.0f%%", thr),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        analytics.maxEngineTempC?.let { temp ->
-            SummaryCompactChip(label = "Max Temp", value = "$temp°C", modifier = Modifier.weight(1f))
+        for (chip in chips) {
+            SummaryCompactChip(label = chip.label, value = chip.compactValue, modifier = Modifier.weight(1f))
         }
     }
 }

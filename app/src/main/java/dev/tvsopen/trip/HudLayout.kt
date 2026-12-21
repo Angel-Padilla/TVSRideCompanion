@@ -62,9 +62,16 @@ data class HudWidget(
     val miniMapStyle: MiniMapStyle = MiniMapStyle.VECTOR,
     val miniMapCamera: MiniMapCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
     val miniMapZoom: MiniMapZoom = MiniMapZoom.MEDIUM,
+    val miniMapPerspective: MiniMapPerspective = MiniMapPerspective.TOP_DOWN,
+    val miniMapTiltDegrees: Float = DEFAULT_MINIMAP_TILT_DEG,
+    val miniMapWindowEnabled: Boolean = true,
+    val miniMapAheadMeters: Float = DEFAULT_MINIMAP_AHEAD_M,
+    val miniMapBehindMeters: Float = DEFAULT_MINIMAP_BEHIND_M,
     val miniMapTrailColor: MiniMapTrailColor = MiniMapTrailColor.SPEED_HEATMAP,
     val miniMapShowAhead: Boolean = true,
+    val miniMapShowRings: Boolean = true,
     val miniMapDarkTiles: Boolean = true,
+    val miniMapHighlights: Set<MapHighlightKind> = emptySet(),
     val onColorArgb: Int? = null,
     val offColorArgb: Int? = null,
     val layerOrder: Int = 0,
@@ -92,12 +99,39 @@ data class HudWidget(
             textOpacity = sanitizeOpacity(textOpacity),
             valueOpacity = sanitizeOpacity(valueOpacity),
             thresholdValue = thresholdValue.takeIf(Double::isFinite) ?: 0.0,
+            miniMapTiltDegrees = sanitizeRange(
+                miniMapTiltDegrees,
+                MIN_MINIMAP_TILT_DEG,
+                MAX_MINIMAP_TILT_DEG,
+                DEFAULT_MINIMAP_TILT_DEG,
+            ),
+            miniMapAheadMeters = sanitizeRange(
+                miniMapAheadMeters,
+                MIN_MINIMAP_AHEAD_M,
+                MAX_MINIMAP_AHEAD_M,
+                DEFAULT_MINIMAP_AHEAD_M,
+            ),
+            miniMapBehindMeters = sanitizeRange(
+                miniMapBehindMeters,
+                MIN_MINIMAP_BEHIND_M,
+                MAX_MINIMAP_BEHIND_M,
+                DEFAULT_MINIMAP_BEHIND_M,
+            ),
         )
     }
 
     companion object {
         const val MIN_SIZE = 0.06f
         const val MAX_ROTATION_DEG = 360f
+        const val DEFAULT_MINIMAP_TILT_DEG = 58f
+        const val MIN_MINIMAP_TILT_DEG = 35f
+        const val MAX_MINIMAP_TILT_DEG = 70f
+        const val DEFAULT_MINIMAP_AHEAD_M = 150f
+        const val MIN_MINIMAP_AHEAD_M = 20f
+        const val MAX_MINIMAP_AHEAD_M = 600f
+        const val DEFAULT_MINIMAP_BEHIND_M = 40f
+        const val MIN_MINIMAP_BEHIND_M = 0f
+        const val MAX_MINIMAP_BEHIND_M = 300f
         internal const val DEFAULT_LANDSCAPE_WIDTH = 0.24f
         internal const val DEFAULT_LANDSCAPE_HEIGHT = 0.18f
         internal const val DEFAULT_PORTRAIT_WIDTH = 0.42f
@@ -105,6 +139,9 @@ data class HudWidget(
         private const val HALF = 0.5f
 
         private fun sanitizeOpacity(raw: Float): Float = raw.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
+
+        internal fun sanitizeRange(raw: Float, minVal: Float, maxVal: Float, fallback: Float): Float =
+            raw.takeIf(Float::isFinite)?.coerceIn(minVal, maxVal) ?: fallback
     }
 }
 
@@ -516,9 +553,16 @@ internal object HudLayoutCodec {
                     .put("miniMapStyle", w.miniMapStyle.id)
                     .put("miniMapCamera", w.miniMapCamera.id)
                     .put("miniMapZoom", w.miniMapZoom.id)
+                    .put("miniMapPerspective", w.miniMapPerspective.id)
+                    .put("miniMapTiltDegrees", w.miniMapTiltDegrees.toDouble())
+                    .put("miniMapWindowEnabled", w.miniMapWindowEnabled)
+                    .put("miniMapAheadMeters", w.miniMapAheadMeters.toDouble())
+                    .put("miniMapBehindMeters", w.miniMapBehindMeters.toDouble())
                     .put("miniMapTrailColor", w.miniMapTrailColor.id)
                     .put("miniMapShowAhead", w.miniMapShowAhead)
+                    .put("miniMapShowRings", w.miniMapShowRings)
                     .put("miniMapDarkTiles", w.miniMapDarkTiles)
+                    .put("miniMapHighlights", JSONArray().apply { w.miniMapHighlights.forEach { put(it.id) } })
                     .putOpt("onColorArgb", w.onColorArgb)
                     .putOpt("offColorArgb", w.offColorArgb)
                     .put("layerOrder", w.layerOrder)
@@ -529,7 +573,7 @@ internal object HudLayoutCodec {
 
     fun decodeWidgets(arr: JSONArray): List<HudWidget> = (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
-        HudWidget(
+        val base = HudWidget(
             id = o.getString("id"),
             signalId = o.getString("signalId"),
             presentation = decodePresentation(o.getString("presentation")),
@@ -560,21 +604,52 @@ internal object HudLayoutCodec {
             barStyle = BarStyle.fromIdOrName(o.optString("barStyle", BarStyle.CONTINUOUS.id)),
             barDirection = BarDirection.fromIdOrName(o.optString("barDirection", BarDirection.LEFT_TO_RIGHT.id)),
             designPackId = optNullableString(o, "designPackId"),
-            miniMapStyle = MiniMapStyle.fromIdOrName(o.optString("miniMapStyle", MiniMapStyle.VECTOR.id)),
-            miniMapCamera = MiniMapCameraMode.fromIdOrName(
-                o.optString("miniMapCamera", MiniMapCameraMode.FOLLOW_HEADING_UP.id),
-            ),
-            miniMapZoom = MiniMapZoom.fromIdOrName(o.optString("miniMapZoom", MiniMapZoom.MEDIUM.id)),
-            miniMapTrailColor = MiniMapTrailColor.fromIdOrName(
-                o.optString("miniMapTrailColor", MiniMapTrailColor.SPEED_HEATMAP.id),
-            ),
-            miniMapShowAhead = o.optBoolean("miniMapShowAhead", true),
-            miniMapDarkTiles = o.optBoolean("miniMapDarkTiles", true),
             onColorArgb = optNullableInt(o, "onColorArgb"),
             offColorArgb = optNullableInt(o, "offColorArgb"),
             layerOrder = o.optInt("layerOrder", i),
             whenMissing = MissingValueBehavior.valueOf(o.optString("whenMissing", MissingValueBehavior.DASH.name)),
-        ).sanitized()
+        )
+        applyDecodedMiniMap(base, o).sanitized()
+    }
+
+    private fun applyDecodedMiniMap(base: HudWidget, o: JSONObject): HudWidget = base.copy(
+        miniMapStyle = MiniMapStyle.fromIdOrName(o.optString("miniMapStyle", MiniMapStyle.VECTOR.id)),
+        miniMapCamera = MiniMapCameraMode.fromIdOrName(
+            o.optString("miniMapCamera", MiniMapCameraMode.FOLLOW_HEADING_UP.id),
+        ),
+        miniMapZoom = MiniMapZoom.fromIdOrName(o.optString("miniMapZoom", MiniMapZoom.MEDIUM.id)),
+        miniMapPerspective = MiniMapPerspective.fromIdOrName(
+            o.optString("miniMapPerspective", MiniMapPerspective.TOP_DOWN.id),
+        ),
+        miniMapTiltDegrees = o.optDouble(
+            "miniMapTiltDegrees",
+            HudWidget.DEFAULT_MINIMAP_TILT_DEG.toDouble(),
+        ).toFloat(),
+        miniMapWindowEnabled = o.optBoolean("miniMapWindowEnabled", true),
+        miniMapAheadMeters = o.optDouble(
+            "miniMapAheadMeters",
+            HudWidget.DEFAULT_MINIMAP_AHEAD_M.toDouble(),
+        ).toFloat(),
+        miniMapBehindMeters = o.optDouble(
+            "miniMapBehindMeters",
+            HudWidget.DEFAULT_MINIMAP_BEHIND_M.toDouble(),
+        ).toFloat(),
+        miniMapTrailColor = MiniMapTrailColor.fromIdOrName(
+            o.optString("miniMapTrailColor", MiniMapTrailColor.SPEED_HEATMAP.id),
+        ),
+        miniMapShowAhead = o.optBoolean("miniMapShowAhead", true),
+        miniMapShowRings = o.optBoolean("miniMapShowRings", true),
+        miniMapDarkTiles = o.optBoolean("miniMapDarkTiles", true),
+        miniMapHighlights = decodeHighlights(o.optJSONArray("miniMapHighlights")),
+    )
+
+    private fun decodeHighlights(arr: JSONArray?): Set<MapHighlightKind> {
+        if (arr == null) return emptySet()
+        val out = LinkedHashSet<MapHighlightKind>(arr.length())
+        for (i in 0 until arr.length()) {
+            MapHighlightKind.fromIdOrName(arr.optString(i, ""))?.let(out::add)
+        }
+        return out
     }
 
     private fun decodePresentation(raw: String): Presentation =

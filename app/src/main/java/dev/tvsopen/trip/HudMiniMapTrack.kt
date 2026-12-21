@@ -96,6 +96,25 @@ enum class MiniMapTrailColor(val id: String, val label: String) {
     }
 }
 
+/** Viewing angle for a [Presentation.MINIMAP] HUD widget when following the driver. */
+enum class MiniMapPerspective(val id: String, val label: String) {
+    /** Flat overhead view (`0°` tilt). */
+    TOP_DOWN("top_down", "Top-down"),
+
+    /** Inclined 3D chase perspective looking forward from behind the driver. */
+    INCLINED_BEHIND("inclined_behind", "Inclined (Behind)"),
+    ;
+
+    companion object {
+        fun fromIdOrName(raw: String?): MiniMapPerspective {
+            val token = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.id.equals(token, ignoreCase = true) || it.name.equals(token, ignoreCase = true)
+            } ?: TOP_DOWN
+        }
+    }
+}
+
 /** One projected node along a recorded trip's GPS polyline. */
 data class GpsTrackNode(
     val tUs: Long,
@@ -157,9 +176,23 @@ class TripGpsTrack private constructor(
     val nodes: List<GpsTrackNode>,
     val bounds: GpsTrackBounds?,
     val smoothedWaypoints: List<GpsTrackNode> = nodes,
+    internal val nodeCumulativeMeters: FloatArray = computeCumulativeMeters(nodes),
 ) {
     val isEmpty: Boolean get() = nodes.isEmpty()
     val size: Int get() = nodes.size
+
+    /** Exact cumulative path distance in meters along [nodes] at [pose]. */
+    internal fun poseDistanceMeters(pose: GpsPose): Float {
+        if (nodeCumulativeMeters.isEmpty()) return 0f
+        val i = pose.activeIndex.coerceIn(0, nodeCumulativeMeters.lastIndex)
+        val base = nodeCumulativeMeters[i]
+        val nextIdx = i + 1
+        return if (nextIdx < nodeCumulativeMeters.size && pose.segmentFraction > 0f) {
+            base + (nodeCumulativeMeters[nextIdx] - base) * pose.segmentFraction.coerceIn(0f, 1f)
+        } else {
+            base
+        }
+    }
 
     /** Index in [smoothedWaypoints] of the first waypoint strictly ahead of [tUs] (`smoothedWaypoints.size` if none). */
     fun firstSmoothedWaypointAfter(tUs: Long): Int {
@@ -240,8 +273,13 @@ class TripGpsTrack private constructor(
             return
         }
         val zoom = widget.miniMapZoom.osmZoom
+        val tileRadius = if (widget.miniMapPerspective == MiniMapPerspective.INCLINED_BEHIND) {
+            INCLINED_FOLLOW_TILE_RADIUS
+        } else {
+            FLAT_FOLLOW_TILE_RADIUS
+        }
         for (node in nodes) {
-            addNeighborhoodTiles(node.latitude, node.longitude, zoom, radius = 1, out = out)
+            addNeighborhoodTiles(node.latitude, node.longitude, zoom, radius = tileRadius, out = out)
             if (out.size >= OsmTileStore.MAX_EXPORT_PREFETCH_TILES) break
         }
     }
@@ -297,8 +335,23 @@ class TripGpsTrack private constructor(
         private const val SIGNATURE_HDG_MASK = 0x7FFL
         private const val SIGNATURE_NORTH_SHIFT = 12
         private const val SIGNATURE_EAST_SHIFT = 32
+        private const val FLAT_FOLLOW_TILE_RADIUS = 1
+        private const val INCLINED_FOLLOW_TILE_RADIUS = 2
 
-        val EMPTY = TripGpsTrack(emptyList(), null, emptyList())
+        val EMPTY = TripGpsTrack(emptyList(), null, emptyList(), FloatArray(0))
+
+        internal fun computeCumulativeMeters(nodes: List<GpsTrackNode>): FloatArray {
+            if (nodes.isEmpty()) return FloatArray(0)
+            val cum = FloatArray(nodes.size)
+            var acc = 0f
+            for (i in 1 until nodes.size) {
+                val prev = nodes[i - 1]
+                val cur = nodes[i]
+                acc += hypot(cur.eastM - prev.eastM, cur.northM - prev.northM)
+                cum[i] = acc
+            }
+            return cum
+        }
 
         fun build(records: List<GpsRecord>): TripGpsTrack {
             val valid = records

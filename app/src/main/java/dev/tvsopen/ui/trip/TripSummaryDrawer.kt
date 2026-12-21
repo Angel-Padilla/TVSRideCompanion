@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,13 +38,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tvsopen.trip.DataframeFormat
 import dev.tvsopen.trip.ExportStatus
+import dev.tvsopen.trip.HudWidget
+import dev.tvsopen.trip.MapHighlightKind
 import dev.tvsopen.trip.MiniMapCameraMode
+import dev.tvsopen.trip.MiniMapPerspective
 import dev.tvsopen.trip.MiniMapStyle
+import dev.tvsopen.trip.MiniMapZoom
 import dev.tvsopen.trip.SummaryExportAspect
 import dev.tvsopen.trip.SummaryImageFormat
 import dev.tvsopen.trip.SummaryMediaItem
 import dev.tvsopen.trip.SummaryPlacementKind
 import dev.tvsopen.trip.SummaryStageBackground
+import dev.tvsopen.trip.SummaryStatMetric
 import dev.tvsopen.trip.SummaryVideoPacing
 import dev.tvsopen.trip.SummaryVideoScope
 import dev.tvsopen.trip.TripReviewController
@@ -57,6 +63,13 @@ import kotlin.math.roundToInt
 
 internal const val REVIEW_SUMMARY_DRAWER_TAG = "review_summary_drawer"
 internal const val REVIEW_SUMMARY_SCRIM_TAG = "review_summary_scrim"
+internal const val SUMMARY_GPS_PERSPECTIVE_INCLINED_TAG = "summary_gps_perspective_inclined_chip"
+internal const val SUMMARY_GPS_PERSPECTIVE_TOP_TAG = "summary_gps_perspective_top_chip"
+internal const val SUMMARY_GPS_RINGS_SWITCH_TAG = "summary_gps_rings_switch"
+internal const val SUMMARY_GPS_WINDOW_SWITCH_TAG = "summary_gps_window_switch"
+internal const val SUMMARY_SLOT_TAB_PREFIX = "summary_slot_tab_"
+internal const val SUMMARY_SLOT_METRIC_PREFIX = "summary_slot_metric_"
+internal const val SUMMARY_MAP_HIGHLIGHT_PREFIX = "summary_map_highlight_"
 
 private enum class PendingPhotoPickTarget { WHOLE_TRIP, PIN_AT_PLAYHEAD, SELECTED_RANGE }
 
@@ -355,22 +368,299 @@ private fun SummaryBackgroundAndInsetSection(
                 valueRange = 0.22f..0.52f,
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniMapStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = config.gpsMapStyle == style,
-                    onClick = { controller.setGpsMapStyle(style) },
-                    label = { Text(style.label) },
-                )
+        SummaryGpsMapOptionsSection(config = config, controller = controller)
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        SummaryElementsCustomizationSection(config = config, controller = controller)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryElementsCustomizationSection(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    var selectedSlot by remember { mutableIntStateOf(0) }
+    val primary = TripSummaryConfig.normalizeSlots(
+        config.primaryMetrics,
+        TripSummaryConfig.PRIMARY_SLOT_COUNT,
+        TripSummaryConfig.DEFAULT_PRIMARY_METRICS,
+    )
+    val secondary = TripSummaryConfig.normalizeSlots(
+        config.secondaryMetrics,
+        TripSummaryConfig.SECONDARY_SLOT_COUNT,
+        TripSummaryConfig.DEFAULT_SECONDARY_METRICS,
+    )
+    val isDefault = primary == TripSummaryConfig.DEFAULT_PRIMARY_METRICS &&
+        secondary == TripSummaryConfig.DEFAULT_SECONDARY_METRICS
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Summary elements", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (!isDefault) {
+            TextButton(
+                onClick = {
+                    controller.updateGpsMapConfig {
+                        it.copy(
+                            primaryMetrics = TripSummaryConfig.DEFAULT_PRIMARY_METRICS,
+                            secondaryMetrics = TripSummaryConfig.DEFAULT_SECONDARY_METRICS,
+                        )
+                    }
+                },
+            ) {
+                Text("Reset")
             }
-            listOf(MiniMapCameraMode.FULL_TRACK, MiniMapCameraMode.FOLLOW_NORTH_UP).forEach { cam ->
+        }
+    }
+    Text(
+        "Select a tile or chip slot to change what it displays",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SummarySlotSelectorTabs(primary, secondary, selectedSlot) { selectedSlot = it }
+    val currentMetric = if (selectedSlot < TripSummaryConfig.PRIMARY_SLOT_COUNT) {
+        primary[selectedSlot]
+    } else {
+        secondary[selectedSlot - TripSummaryConfig.PRIMARY_SLOT_COUNT]
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SummaryStatMetric.entries.forEach { metric ->
+            FilterChip(
+                selected = currentMetric == metric,
+                onClick = {
+                    controller.updateGpsMapConfig { cfg ->
+                        if (selectedSlot < TripSummaryConfig.PRIMARY_SLOT_COUNT) {
+                            cfg.withPrimaryMetric(selectedSlot, metric)
+                        } else {
+                            cfg.withSecondaryMetric(selectedSlot - TripSummaryConfig.PRIMARY_SLOT_COUNT, metric)
+                        }
+                    }
+                },
+                label = { Text(metric.label) },
+                modifier = Modifier.testTag("$SUMMARY_SLOT_METRIC_PREFIX${metric.id}"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummarySlotSelectorTabs(
+    primary: List<SummaryStatMetric>,
+    secondary: List<SummaryStatMetric>,
+    selectedSlot: Int,
+    onSelectSlot: (Int) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        primary.forEachIndexed { idx, metric ->
+            FilterChip(
+                selected = selectedSlot == idx,
+                onClick = { onSelectSlot(idx) },
+                label = { Text("Tile ${idx + 1}: ${metric.label}") },
+                modifier = Modifier.testTag("$SUMMARY_SLOT_TAB_PREFIX$idx"),
+            )
+        }
+        secondary.forEachIndexed { idx, metric ->
+            val slotIdx = TripSummaryConfig.PRIMARY_SLOT_COUNT + idx
+            FilterChip(
+                selected = selectedSlot == slotIdx,
+                onClick = { onSelectSlot(slotIdx) },
+                label = { Text("Chip ${idx + 1}: ${metric.label}") },
+                modifier = Modifier.testTag("$SUMMARY_SLOT_TAB_PREFIX$slotIdx"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryGpsMapOptionsSection(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    Text(
+        "GPS map style & camera",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MiniMapStyle.entries.forEach { style ->
+            FilterChip(
+                selected = config.gpsMapStyle == style,
+                onClick = { controller.setGpsMapStyle(style) },
+                label = { Text(style.label) },
+            )
+        }
+    }
+    if (config.gpsMapStyle == MiniMapStyle.STREET_TILES) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = config.gpsDarkTiles,
+                onClick = { controller.updateGpsMapConfig { it.copy(gpsDarkTiles = true) } },
+                label = { Text("Dark HUD") },
+            )
+            FilterChip(
+                selected = !config.gpsDarkTiles,
+                onClick = { controller.updateGpsMapConfig { it.copy(gpsDarkTiles = false) } },
+                label = { Text("Light OSM") },
+            )
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MiniMapCameraMode.entries.forEach { cam ->
+            FilterChip(
+                selected = config.gpsCameraMode == cam,
+                onClick = { controller.setGpsCameraMode(cam) },
+                label = { Text(cam.label) },
+            )
+        }
+    }
+    SummaryGpsPerspectiveAndExtras(config = config, controller = controller)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryGpsPerspectiveAndExtras(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(
+            selected = config.gpsPerspective == MiniMapPerspective.TOP_DOWN,
+            onClick = { controller.updateGpsMapConfig { it.copy(gpsPerspective = MiniMapPerspective.TOP_DOWN) } },
+            label = { Text(MiniMapPerspective.TOP_DOWN.label) },
+            modifier = Modifier.testTag(SUMMARY_GPS_PERSPECTIVE_TOP_TAG),
+        )
+        FilterChip(
+            selected = config.gpsPerspective == MiniMapPerspective.INCLINED_BEHIND,
+            onClick = {
+                controller.updateGpsMapConfig {
+                    it.copy(
+                        gpsCameraMode = MiniMapCameraMode.FOLLOW_HEADING_UP,
+                        gpsPerspective = MiniMapPerspective.INCLINED_BEHIND,
+                    )
+                }
+            },
+            label = { Text(MiniMapPerspective.INCLINED_BEHIND.label) },
+            modifier = Modifier.testTag(SUMMARY_GPS_PERSPECTIVE_INCLINED_TAG),
+        )
+    }
+    if (config.gpsCameraMode.isFollow) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniMapZoom.entries.forEach { zoom ->
                 FilterChip(
-                    selected = config.gpsCameraMode == cam,
-                    onClick = { controller.setGpsCameraMode(cam) },
-                    label = { Text(cam.label) },
+                    selected = config.gpsZoom == zoom,
+                    onClick = { controller.updateGpsMapConfig { it.copy(gpsZoom = zoom) } },
+                    label = { Text(zoom.label) },
                 )
             }
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Show path ahead", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            AppSwitch(
+                checked = config.gpsShowAhead,
+                onCheckedChange = { show -> controller.updateGpsMapConfig { it.copy(gpsShowAhead = show) } },
+            )
+        }
+    }
+    if (config.gpsPerspective == MiniMapPerspective.INCLINED_BEHIND && config.gpsCameraMode.isFollow) {
+        SummaryGpsInclinedControls(config = config, controller = controller)
+    }
+    SummaryGpsRingsToggleIfVector(config = config, controller = controller)
+}
+
+@Composable
+private fun SummaryGpsRingsToggleIfVector(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    if (config.gpsMapStyle == MiniMapStyle.VECTOR) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Show concentric circles",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            AppSwitch(
+                checked = config.gpsShowRings,
+                onCheckedChange = { show -> controller.updateGpsMapConfig { it.copy(gpsShowRings = show) } },
+                modifier = Modifier.testTag(SUMMARY_GPS_RINGS_SWITCH_TAG),
+            )
+        }
+    }
+    SummaryGpsHighlightsChips(config = config, controller = controller)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryGpsHighlightsChips(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    Text(
+        "Map highlights",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MapHighlightKind.entries.forEach { kind ->
+            FilterChip(
+                selected = kind in config.gpsHighlights,
+                onClick = { controller.updateGpsMapConfig { it.toggleGpsHighlight(kind) } },
+                label = { Text(kind.label) },
+                modifier = Modifier.testTag("$SUMMARY_MAP_HIGHLIGHT_PREFIX${kind.id}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryGpsInclinedControls(
+    config: TripSummaryConfig,
+    controller: TripSummaryController,
+) {
+    Text(
+        "Tilt angle (${config.gpsTiltDegrees.roundToInt()}°)",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Slider(
+        value = config.gpsTiltDegrees,
+        onValueChange = { deg -> controller.updateGpsMapConfig { it.copy(gpsTiltDegrees = deg) } },
+        valueRange = HudWidget.MIN_MINIMAP_TILT_DEG..HudWidget.MAX_MINIMAP_TILT_DEG,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Limit range ahead & behind",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        AppSwitch(
+            checked = config.gpsWindowEnabled,
+            onCheckedChange = { enabled -> controller.updateGpsMapConfig { it.copy(gpsWindowEnabled = enabled) } },
+            modifier = Modifier.testTag(SUMMARY_GPS_WINDOW_SWITCH_TAG),
+        )
+    }
+    if (config.gpsWindowEnabled) {
+        Text(
+            "In front (${config.gpsAheadMeters.roundToInt()} m)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = config.gpsAheadMeters,
+            onValueChange = { m -> controller.updateGpsMapConfig { it.copy(gpsAheadMeters = m) } },
+            valueRange = HudWidget.MIN_MINIMAP_AHEAD_M..HudWidget.MAX_MINIMAP_AHEAD_M,
+        )
+        Text(
+            "Behind (${config.gpsBehindMeters.roundToInt()} m)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = config.gpsBehindMeters,
+            onValueChange = { m -> controller.updateGpsMapConfig { it.copy(gpsBehindMeters = m) } },
+            valueRange = HudWidget.MIN_MINIMAP_BEHIND_M..HudWidget.MAX_MINIMAP_BEHIND_M,
+        )
     }
 }
 

@@ -11,12 +11,15 @@ import dev.tvsopen.nav.maps.OsmTileKey
 import dev.tvsopen.nav.maps.OsmTileStore
 import dev.tvsopen.nav.maps.WebMercator
 import dev.tvsopen.nav.maps.WebMercatorPoint
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Shared Android [Canvas] renderer for [dev.tvsopen.protocol.Presentation.MINIMAP] HUD widgets.
@@ -38,6 +41,7 @@ internal class HudMiniMapRenderer(
     private val traveledPath = Path()
     private val tileDestRect = RectF()
     private val cardBounds = RectF()
+    private val perspectiveRenderer = HudMiniMapPerspective()
 
     private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -88,6 +92,8 @@ internal class HudMiniMapRenderer(
         journalTimeUs: Long,
         widget: HudWidget,
         textStyle: HudTextStyle,
+        highlights: List<MapHighlightPoint> = emptyList(),
+        safeVerticalBounds: Pair<Float, Float> = HudMiniMapPerspective.DEFAULT_SAFE_VERTICAL_BOUNDS,
     ) {
         if (w < MIN_DRAW_PX || h < MIN_DRAW_PX) return
         val shortSide = min(w, h)
@@ -101,31 +107,92 @@ internal class HudMiniMapRenderer(
 
         val safeTrack = track ?: TripGpsTrack.EMPTY
         if (safeTrack.isEmpty) {
-            drawEmptyPlaceholder(canvas, shortSide, widget.backgroundOpacity, textStyle)
+            drawEmptyPlaceholder(canvas, shortSide, widget, textStyle)
         } else {
             val pose = safeTrack.poseAt(journalTimeUs)
             val aheadStartIdx = if (pose != null) safeTrack.firstSmoothedWaypointAfter(journalTimeUs) else 0
-            when (widget.miniMapStyle) {
-                MiniMapStyle.VECTOR -> drawVectorMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget)
-                MiniMapStyle.STREET_TILES -> drawStreetTilesMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget)
-            }
-            val mapRotationDeg = if (widget.miniMapCamera == MiniMapCameraMode.FOLLOW_HEADING_UP && pose != null) {
-                -pose.headingDeg
-            } else {
-                0f
-            }
-            drawCompassBadge(canvas, w, h, shortSide, mapRotationDeg)
+            val useInclined = pose != null &&
+                widget.miniMapCamera.isFollow &&
+                widget.miniMapPerspective == MiniMapPerspective.INCLINED_BEHIND
+            drawActiveMapStyle(
+                canvas = canvas,
+                w = w,
+                h = h,
+                safeTrack = safeTrack,
+                pose = pose,
+                aheadStartIdx = aheadStartIdx,
+                useInclined = useInclined,
+                widget = widget,
+                highlights = highlights,
+                safeVerticalBounds = safeVerticalBounds,
+            )
+            val rotatesWithDriver = useInclined || widget.miniMapCamera == MiniMapCameraMode.FOLLOW_HEADING_UP
+            val mapRotationDeg = if (rotatesWithDriver && pose != null) -pose.headingDeg else 0f
+            drawCompassBadge(canvas, w, h, shortSide, mapRotationDeg, safeVerticalBounds.first)
         }
         canvas.restoreToCount(saveCount)
+    }
+
+    @Suppress("LongParameterList") // dispatches top-down vs inclined 3D rendering for vector or street tiles
+    private fun drawActiveMapStyle(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        safeTrack: TripGpsTrack,
+        pose: GpsPose?,
+        aheadStartIdx: Int,
+        useInclined: Boolean,
+        widget: HudWidget,
+        highlights: List<MapHighlightPoint>,
+        safeVerticalBounds: Pair<Float, Float>,
+    ) {
+        when (widget.miniMapStyle) {
+            MiniMapStyle.VECTOR -> if (useInclined && pose != null) {
+                perspectiveRenderer.drawInclinedVector(
+                    canvas = canvas,
+                    w = w,
+                    h = h,
+                    track = safeTrack,
+                    pose = pose,
+                    aheadStartIdx = aheadStartIdx,
+                    widget = widget,
+                    highlights = highlights,
+                    safeVerticalBounds = safeVerticalBounds,
+                )
+            } else {
+                drawVectorMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget, highlights, safeVerticalBounds)
+            }
+            MiniMapStyle.STREET_TILES -> if (useInclined && pose != null) {
+                drawTileBackdropIfVisible(canvas, widget)
+                perspectiveRenderer.drawInclinedStreetTiles(
+                    canvas = canvas,
+                    w = w,
+                    h = h,
+                    track = safeTrack,
+                    pose = pose,
+                    aheadStartIdx = aheadStartIdx,
+                    widget = widget,
+                    tileStore = tileStore,
+                    darkTileFilter = darkTileFilter,
+                    onTileLoaded = onTileLoaded,
+                    highlights = highlights,
+                    safeVerticalBounds = safeVerticalBounds,
+                )
+            } else {
+                drawStreetTilesMap(canvas, w, h, safeTrack, pose, aheadStartIdx, widget, highlights, safeVerticalBounds)
+            }
+        }
     }
 
     private fun drawEmptyPlaceholder(
         canvas: Canvas,
         shortSide: Float,
-        backgroundOpacity: Float,
+        widget: HudWidget,
         textStyle: HudTextStyle,
     ) {
-        drawRadarRings(canvas, shortSide, max(MIN_RING_OPACITY, backgroundOpacity))
+        if (widget.miniMapShowRings) {
+            drawRadarRings(canvas, shortSide, max(MIN_RING_OPACITY, widget.backgroundOpacity))
+        }
         if ((textStyle.textArgb ushr ALPHA_SHIFT) != 0) {
             textPaint.color = textStyle.textArgb
             textPaint.textSize = max(MIN_TEXT_PX, shortSide * PLACEHOLDER_TEXT_RATIO)
@@ -134,7 +201,7 @@ internal class HudMiniMapRenderer(
         }
     }
 
-    @Suppress("LongParameterList") // vector-mode projection, route segments, and rider chevron
+    @Suppress("LongParameterList") // vector-mode projection, route segments, highlights, and rider chevron
     private fun drawVectorMap(
         canvas: Canvas,
         w: Float,
@@ -143,35 +210,25 @@ internal class HudMiniMapRenderer(
         pose: GpsPose?,
         aheadStartIdx: Int,
         widget: HudWidget,
+        highlights: List<MapHighlightPoint>,
+        safeVerticalBounds: Pair<Float, Float>,
     ) {
-        val shortSide = min(w, h)
-        if (widget.miniMapCamera.isFollow && widget.backgroundOpacity > RING_VISIBILITY_FLOOR) {
-            drawRadarRings(canvas, shortSide, widget.backgroundOpacity)
-        }
         val bounds = track.bounds ?: return
+        val safe = resolveSafeWindow(h, safeVerticalBounds)
+        val shortSide = min(w, safe.spanPx)
         val usableW = w * CONTENT_INSET_RATIO
-        val usableH = h * CONTENT_INSET_RATIO
-
-        val centerEastM: Float
-        val centerNorthM: Float
-        val pxPerMeter: Float
-        val mapRotDeg: Float
-        if (widget.miniMapCamera.isFollow && pose != null) {
-            centerEastM = pose.eastM
-            centerNorthM = pose.northM
-            pxPerMeter = min(usableW, usableH) / (widget.miniMapZoom.halfSpanMeters * 2f)
-            mapRotDeg = if (widget.miniMapCamera == MiniMapCameraMode.FOLLOW_HEADING_UP) -pose.headingDeg else 0f
-        } else {
-            centerEastM = bounds.centerEastM
-            centerNorthM = bounds.centerNorthM
-            pxPerMeter = min(usableW / bounds.spanEastM, usableH / bounds.spanNorthM)
-            mapRotDeg = 0f
-        }
+        val usableH = safe.spanPx * CONTENT_INSET_RATIO
+        val cam = resolveVectorCamera(bounds, pose, usableW, usableH, widget)
 
         val worldSave = canvas.save()
-        if (mapRotDeg != 0f) {
-            canvas.rotate(mapRotDeg)
+        if (safe.centerY != 0f) canvas.translate(0f, safe.centerY)
+        if (widget.miniMapShowRings &&
+            widget.miniMapCamera.isFollow &&
+            widget.backgroundOpacity > RING_VISIBILITY_FLOOR
+        ) {
+            drawRadarRings(canvas, shortSide, widget.backgroundOpacity)
         }
+        if (cam.mapRotDeg != 0f) canvas.rotate(cam.mapRotDeg)
         drawProjectedPolyline(
             canvas = canvas,
             shortSide = shortSide,
@@ -179,21 +236,24 @@ internal class HudMiniMapRenderer(
             pose = pose,
             aheadStartIdx = aheadStartIdx,
             widget = widget,
-            projectX = { node -> (node.eastM - centerEastM) * pxPerMeter },
-            projectY = { node -> -(node.northM - centerNorthM) * pxPerMeter },
-            poseX = pose?.let { (it.eastM - centerEastM) * pxPerMeter } ?: 0f,
-            poseY = pose?.let { -(it.northM - centerNorthM) * pxPerMeter } ?: 0f,
+            projectX = { node -> (node.eastM - cam.centerEastM) * cam.pxPerMeter },
+            projectY = { node -> -(node.northM - cam.centerNorthM) * cam.pxPerMeter },
+            poseX = pose?.let { (it.eastM - cam.centerEastM) * cam.pxPerMeter } ?: 0f,
+            poseY = pose?.let { -(it.northM - cam.centerNorthM) * cam.pxPerMeter } ?: 0f,
         )
         canvas.restoreToCount(worldSave)
 
+        draw2dMapHighlights(canvas, w, h, shortSide, cam.mapRotDeg, safe.centerY, highlights, widget) { hp ->
+            ((hp.eastM - cam.centerEastM) * cam.pxPerMeter) to (-(hp.northM - cam.centerNorthM) * cam.pxPerMeter)
+        }
         if (pose != null) {
-            val fullX = (pose.eastM - centerEastM) * pxPerMeter
-            val fullY = -(pose.northM - centerNorthM) * pxPerMeter
-            drawCameraAwareRider(canvas, shortSide, pose.headingDeg, widget.miniMapCamera, fullX, fullY)
+            val fullX = (pose.eastM - cam.centerEastM) * cam.pxPerMeter
+            val fullY = -(pose.northM - cam.centerNorthM) * cam.pxPerMeter + safe.centerY
+            drawCameraAwareRider(canvas, shortSide, pose.headingDeg, widget.miniMapCamera, fullX, fullY, safe.centerY)
         }
     }
 
-    @Suppress("LongParameterList") // OSM raster tile layer + Web Mercator GPS route + rider chevron
+    @Suppress("LongParameterList") // OSM raster tile layer + Web Mercator GPS route + highlights + rider chevron
     private fun drawStreetTilesMap(
         canvas: Canvas,
         w: Float,
@@ -202,19 +262,23 @@ internal class HudMiniMapRenderer(
         pose: GpsPose?,
         aheadStartIdx: Int,
         widget: HudWidget,
+        highlights: List<MapHighlightPoint>,
+        safeVerticalBounds: Pair<Float, Float>,
     ) {
         val bounds = track.bounds ?: return
-        val shortSide = min(w, h)
+        val safe = resolveSafeWindow(h, safeVerticalBounds)
+        val shortSide = min(w, safe.spanPx)
         val cam = resolveStreetCamera(track, bounds, pose, widget, shortSide)
         drawTileBackdropIfVisible(canvas, widget)
 
         val worldSave = canvas.save()
+        if (safe.centerY != 0f) canvas.translate(0f, safe.centerY)
         if (cam.mapRotDeg != 0f) canvas.rotate(cam.mapRotDeg)
         if (widget.backgroundOpacity > 0f) {
             drawOsmTileGrid(
                 canvas = canvas,
                 w = w,
-                h = h,
+                h = h + abs(safe.centerY) * 2f,
                 zoom = cam.zoom,
                 centerTileX = cam.centerMerc.tileX,
                 centerTileY = cam.centerMerc.tileY,
@@ -236,9 +300,52 @@ internal class HudMiniMapRenderer(
         )
         canvas.restoreToCount(worldSave)
 
-        if (pose != null) {
-            drawCameraAwareRider(canvas, shortSide, pose.headingDeg, widget.miniMapCamera, cam.poseX, cam.poseY)
+        draw2dMapHighlights(canvas, w, h, shortSide, cam.mapRotDeg, safe.centerY, highlights, widget) { hp ->
+            cam.projectLonX(hp.latitude, hp.longitude) to cam.projectLatY(hp.latitude, hp.longitude)
         }
+        if (pose != null) {
+            drawCameraAwareRider(
+                canvas = canvas,
+                shortSide = shortSide,
+                poseHeadingDeg = pose.headingDeg,
+                camera = widget.miniMapCamera,
+                projectedX = cam.poseX,
+                projectedY = cam.poseY + safe.centerY,
+                followY = safe.centerY,
+            )
+        }
+    }
+
+    @Suppress("LongParameterList") // rotates unprojected 2D route coords into screen space for horizontal callout pills
+    private fun draw2dMapHighlights(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        shortSide: Float,
+        mapRotDeg: Float,
+        safeCenterY: Float,
+        highlights: List<MapHighlightPoint>,
+        widget: HudWidget,
+        projectUnrotated: (MapHighlightPoint) -> Pair<Float, Float>,
+    ) {
+        if (widget.miniMapHighlights.isEmpty() || highlights.isEmpty()) return
+        val rad = Math.toRadians(mapRotDeg.toDouble())
+        val cosR = cos(rad).toFloat()
+        val sinR = sin(rad).toFloat()
+        HudMiniMapHighlights.draw(
+            canvas = canvas,
+            w = w,
+            h = h,
+            shortSide = shortSide,
+            highlights = highlights,
+            enabledKinds = widget.miniMapHighlights,
+            projectScreen = { hp ->
+                val (ux, uy) = projectUnrotated(hp)
+                val rx = ux * cosR - uy * sinR
+                val ry = ux * sinR + uy * cosR + safeCenterY
+                rx to ry
+            },
+        )
     }
 
     private fun drawTileBackdropIfVisible(canvas: Canvas, widget: HudWidget) {
@@ -257,9 +364,10 @@ internal class HudMiniMapRenderer(
         camera: MiniMapCameraMode,
         projectedX: Float,
         projectedY: Float,
+        followY: Float = 0f,
     ) {
         val mx = if (camera.isFollow) 0f else projectedX
-        val my = if (camera.isFollow) 0f else projectedY
+        val my = if (camera.isFollow) followY else projectedY
         val hdg = if (camera == MiniMapCameraMode.FOLLOW_HEADING_UP) 0f else poseHeadingDeg
         drawRiderChevron(canvas, mx, my, shortSide, hdg)
     }
@@ -490,17 +598,19 @@ internal class HudMiniMapRenderer(
         canvas.restoreToCount(save)
     }
 
+    @Suppress("LongParameterList") // positions rotating North badge inside active safe top margin
     private fun drawCompassBadge(
         canvas: Canvas,
         w: Float,
         h: Float,
         shortSide: Float,
         mapRotationDeg: Float,
+        safeTopFraction: Float = 0f,
     ) {
         val badgeRadius = max(MIN_COMPASS_RADIUS_PX, shortSide * COMPASS_RADIUS_RATIO)
         val inset = badgeRadius + shortSide * COMPASS_INSET_RATIO
         val cx = w * HALF - inset
-        val cy = -h * HALF + inset
+        val cy = -h * HALF + h * safeTopFraction.coerceIn(0f, HALF) + inset
 
         val save = canvas.save()
         canvas.translate(cx, cy)
@@ -524,6 +634,46 @@ internal class HudMiniMapRenderer(
         private const val FULL_ALPHA = 255
         private const val CORNER_FRACTION = 0.16f
         private const val CONTENT_INSET_RATIO = 0.80f
+        private const val MIN_SAFE_WINDOW_FRACTION = 0.18f
+
+        private data class SafeVerticalWindow(val centerY: Float, val spanPx: Float)
+
+        private data class VectorCameraFrame(
+            val centerEastM: Float,
+            val centerNorthM: Float,
+            val pxPerMeter: Float,
+            val mapRotDeg: Float,
+        )
+
+        private fun resolveVectorCamera(
+            bounds: GpsTrackBounds,
+            pose: GpsPose?,
+            usableW: Float,
+            usableH: Float,
+            widget: HudWidget,
+        ): VectorCameraFrame = if (widget.miniMapCamera.isFollow && pose != null) {
+            VectorCameraFrame(
+                centerEastM = pose.eastM,
+                centerNorthM = pose.northM,
+                pxPerMeter = min(usableW, usableH) / (widget.miniMapZoom.halfSpanMeters * 2f),
+                mapRotDeg = if (widget.miniMapCamera == MiniMapCameraMode.FOLLOW_HEADING_UP) -pose.headingDeg else 0f,
+            )
+        } else {
+            VectorCameraFrame(
+                centerEastM = bounds.centerEastM,
+                centerNorthM = bounds.centerNorthM,
+                pxPerMeter = min(usableW / bounds.spanEastM, usableH / bounds.spanNorthM),
+                mapRotDeg = 0f,
+            )
+        }
+
+        private fun resolveSafeWindow(h: Float, bounds: Pair<Float, Float>): SafeVerticalWindow {
+            val top = bounds.first.coerceIn(0f, 1f)
+            val bot = max(top + MIN_SAFE_WINDOW_FRACTION, bounds.second.coerceIn(0f, 1f)).coerceAtMost(1f)
+            val centerY = ((top + bot) * HALF - HALF) * h
+            val spanPx = max(MIN_DRAW_PX, (bot - top) * h)
+            return SafeVerticalWindow(centerY, spanPx)
+        }
         private const val REFERENCE_MINIMAP_PX = 260f
         private const val MIN_VIEW_SCALE = 0.25f
 

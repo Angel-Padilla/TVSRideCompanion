@@ -34,6 +34,11 @@ class TripTimeline private constructor(
     /** Projected and heading-stabilized GPS polyline for 30/60 fps mini-map rendering. */
     val gpsTrack: TripGpsTrack get() = counts.gpsTrack
 
+    /** Georeferenced full-trip highlight pins (top speed, accel, braking, altitude extremes, peak RPM). */
+    val mapHighlights: List<MapHighlightPoint> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        TripMapHighlightDetector.detectForTimeline(this)
+    }
+
     /** Last journal time, the [EndRecord] when present. */
     val endUs: Long get() = counts.endUs
 
